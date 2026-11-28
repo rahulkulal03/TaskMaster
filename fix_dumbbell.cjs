@@ -1,0 +1,5 @@
+const fs = require('fs');
+let content = fs.readFileSync('src/App.tsx', 'utf-8');
+content = content.replace('import { Dumbbell, Task, Completions, Reminder } from \'./types\';', 'import { Task, Completions, Reminder, Workout } from \'./types\';');
+content = content.replace('import { Plus, Trash2, CheckCircle2, Circle, X, Settings, Moon, Sun, Monitor, Bell, Save, Play, Square, RefreshCcw, Home, Calendar as CalendarIcon, ChevronLeft, ChevronRight, BookOpen, Clock, AlertTriangle, PlayCircle, BarChart3, Menu, Edit2, Info, Check, Brain, Shield, User, BellRing, UserCircle, Key, LogOut, CheckSquare, ListTodo, Layers, Lock, Search } from \'lucide-react\';', 'import { Dumbbell, Plus, Trash2, CheckCircle2, Circle, X, Settings, Moon, Sun, Monitor, Bell, Save, Play, Square, RefreshCcw, Home, Calendar as CalendarIcon, ChevronLeft, ChevronRight, BookOpen, Clock, AlertTriangle, PlayCircle, BarChart3, Menu, Edit2, Info, Check, Brain, Shield, User, BellRing, UserCircle, Key, LogOut, CheckSquare, ListTodo, Layers, Lock, Search } from \'lucide-react\';');
+fs.writeFileSync('src/App.tsx', content);

@@ -1,38 +1,1201 @@
 @import "tailwindcss";
 
-body {
-  background-color: transparent;
+@layer base {
+  body {
+    background-color: #0B1120;
+    color: #F8FAFC;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Remove default number input spinners for inputs with internal unit selectors */
+  input[type=number]::-webkit-inner-spin-button, 
+  input[type=number]::-webkit-outer-spin-button { 
+    -webkit-appearance: none; 
+    margin: 0; 
+  }
+  input[type=number] {
+    -moz-appearance: textfield;
+  }
 }
 
+/* Completely hide scrollbars (sliding icons / bars) across all sections */
+*::-webkit-scrollbar,
+.custom-scrollbar::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar,
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
-::-webkit-scrollbar-track {
-  background: transparent;
+*,
+.custom-scrollbar,
+.no-scrollbar,
+html,
+body {
+  -ms-overflow-style: none !important; /* IE and Edge */
+  scrollbar-width: none !important; /* Firefox */
 }
 
-::-webkit-scrollbar-thumb {
-  background-color: rgba(148, 163, 184, 0.3);
-  border-radius: 10px;
+.ht-scroll-area {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(148, 163, 184, 0.5);
+/* Green Glow Animation for checked boxes */
+@keyframes checkGlow {
+  0% { transform: scale(0.9); box-shadow: 0 0 0 rgba(16, 185, 129, 0); }
+  50% { transform: scale(1.08); box-shadow: 0 0 16px rgba(16, 185, 129, 0.7); }
+  100% { transform: scale(1); box-shadow: 0 0 12px rgba(16, 185, 129, 0.5); }
 }
 
-* {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.3) transparent;
+.check-active {
+  animation: checkGlow 0.22s ease-out forwards;
 }
 
-.custom-scrollbar::-webkit-scrollbar {
-  width: 0px;
-  height: 0px;
-  display: none;
+/* 360° Body Measurement Tracker Stage & Image Styles */
+.bm-body-stage {
+  width: 100%;
+  max-width: 600px;
+  height: 750px;
+  margin: auto;
+  position: relative;
+  background: #000;
+  overflow: hidden;
+  border-radius: 16px;
+  touch-action: pan-y;
 }
-.custom-scrollbar {
-  -ms-overflow-style: none;  /* IE and Edge */
-  scrollbar-width: none;  /* Firefox */
+
+.bm-body-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+  position: absolute;
+  inset: 0;
+  user-select: none;
+  pointer-events: none;
+  background: #000;
 }
+
+/* ============================================================================
+   COMPLETE THEME ENGINE (CSS Custom Properties + Full Component Overrides)
+   ============================================================================ */
+
+/* Active bottom nav indicator on Midnight Blue (dark) */
+html[data-theme="dark"] .app-bottomnav button.text-white {
+  color: #60A5FA !important;
+}
+
+/* 1. Obsidian Black (Carbon Noir + Electric Indigo) */
+html[data-theme="obsidian"] {
+  --theme-bg: #050507;
+  --theme-chrome: #07070B;
+  --theme-sticky: #07070B;
+  --theme-surface: #0C0C11;
+  --theme-surface-90: rgba(12, 12, 17, 0.92);
+  --theme-surface-60: rgba(10, 10, 15, 0.7);
+  --theme-card: #13131B;
+  --theme-card-70: rgba(19, 19, 27, 0.75);
+  --theme-card-hover: #1C1C28;
+  --theme-modal: #0E0E15;
+  --theme-inset: #08080D;
+  --theme-inset-85: rgba(8, 8, 13, 0.85);
+  --theme-inset-90: rgba(8, 8, 13, 0.92);
+  --theme-elevated: #1A1A26;
+  --theme-border: rgba(99, 102, 241, 0.24);
+  --theme-border-subtle: rgba(99, 102, 241, 0.16);
+  --theme-border-strong: rgba(129, 140, 248, 0.48);
+  --theme-accent: #4F46E5;
+  --theme-accent-90: rgba(79, 70, 229, 0.92);
+  --theme-accent-hover: #6366F1;
+  --theme-accent-bright: #818CF8;
+  --theme-accent-soft: #A5B4FC;
+  --theme-accent-pale: #C7D2FE;
+  --theme-accent-rgb: 99, 102, 241;
+  --theme-grad-from: #4338CA;
+  --theme-grad-to: #6366F1;
+}
+
+/* 2. Emerald Night (Deep Pine + Vivid Emerald) */
+html[data-theme="forest"] {
+  --theme-bg: #05110F;
+  --theme-chrome: #061512;
+  --theme-sticky: #061512;
+  --theme-surface: #0A1E1A;
+  --theme-surface-90: rgba(10, 30, 26, 0.92);
+  --theme-surface-60: rgba(8, 25, 21, 0.7);
+  --theme-card: #102B25;
+  --theme-card-70: rgba(16, 43, 37, 0.75);
+  --theme-card-hover: #163A32;
+  --theme-modal: #0C231E;
+  --theme-inset: #051310;
+  --theme-inset-85: rgba(5, 19, 16, 0.85);
+  --theme-inset-90: rgba(5, 19, 16, 0.92);
+  --theme-elevated: #14362E;
+  --theme-border: rgba(16, 185, 129, 0.25);
+  --theme-border-subtle: rgba(16, 185, 129, 0.16);
+  --theme-border-strong: rgba(52, 211, 153, 0.48);
+  --theme-accent: #059669;
+  --theme-accent-90: rgba(5, 150, 105, 0.92);
+  --theme-accent-hover: #10B981;
+  --theme-accent-bright: #34D399;
+  --theme-accent-soft: #6EE7B7;
+  --theme-accent-pale: #A7F3D0;
+  --theme-accent-rgb: 16, 185, 129;
+  --theme-grad-from: #047857;
+  --theme-grad-to: #10B981;
+}
+
+/* 3. Royal Twilight (Deep Plum + Vivid Violet) */
+html[data-theme="royal"] {
+  --theme-bg: #0E091A;
+  --theme-chrome: #110B20;
+  --theme-sticky: #110B20;
+  --theme-surface: #17102B;
+  --theme-surface-90: rgba(23, 16, 43, 0.92);
+  --theme-surface-60: rgba(19, 13, 36, 0.7);
+  --theme-card: #21183D;
+  --theme-card-70: rgba(33, 24, 61, 0.75);
+  --theme-card-hover: #2C2050;
+  --theme-modal: #1A1232;
+  --theme-inset: #0B0716;
+  --theme-inset-85: rgba(11, 7, 22, 0.85);
+  --theme-inset-90: rgba(11, 7, 22, 0.92);
+  --theme-elevated: #281E4A;
+  --theme-border: rgba(139, 92, 246, 0.28);
+  --theme-border-subtle: rgba(139, 92, 246, 0.18);
+  --theme-border-strong: rgba(167, 139, 250, 0.5);
+  --theme-accent: #7C3AED;
+  --theme-accent-90: rgba(124, 58, 237, 0.92);
+  --theme-accent-hover: #8B5CF6;
+  --theme-accent-bright: #A78BFA;
+  --theme-accent-soft: #C4B5FD;
+  --theme-accent-pale: #DDD6FE;
+  --theme-accent-rgb: 139, 92, 246;
+  --theme-grad-from: #6D28D9;
+  --theme-grad-to: #8B5CF6;
+}
+
+/* 4. Abyssal Glass (Sapphire Atmospheric Glow + Translucent Frosted Glass + Midnight Blue Icons) */
+html[data-theme="glass"] {
+  --theme-bg: #030816;
+  --theme-chrome: rgba(8, 22, 48, 0.44);
+  --theme-sticky: rgba(7, 19, 44, 0.78);
+  --theme-surface: rgba(16, 42, 86, 0.34);
+  --theme-surface-90: rgba(12, 32, 68, 0.52);
+  --theme-surface-60: rgba(10, 26, 56, 0.38);
+  --theme-card: rgba(22, 54, 108, 0.36);
+  --theme-card-70: rgba(18, 44, 90, 0.42);
+  --theme-card-hover: rgba(32, 74, 144, 0.48);
+  --theme-modal: rgba(12, 30, 66, 0.84);
+  --theme-inset: rgba(6, 15, 36, 0.46);
+  --theme-inset-85: rgba(6, 15, 36, 0.78);
+  --theme-inset-90: rgba(6, 15, 36, 0.86);
+  --theme-elevated: rgba(24, 56, 110, 0.48);
+  --theme-border: rgba(255, 255, 255, 0.13);
+  --theme-border-subtle: rgba(255, 255, 255, 0.09);
+  --theme-border-strong: rgba(59, 130, 246, 0.55);
+  --theme-accent: #3B82F6;
+  --theme-accent-90: rgba(37, 99, 235, 0.92);
+  --theme-accent-hover: #2563EB;
+  --theme-accent-bright: #60A5FA;
+  --theme-accent-soft: #93C5FD;
+  --theme-accent-pale: #DBEAFE;
+  --theme-accent-rgb: 59, 130, 246;
+  --theme-grad-from: #1D4ED8;
+  --theme-grad-to: #3B82F6;
+}
+
+/* 5. Mint Glass (Mint-Emerald Aurora + Smoky Translucent Glass + Mint Aqua) */
+html[data-theme="mint_glass"] {
+  --theme-bg: #050A09;
+  --theme-chrome: rgba(16, 28, 26, 0.48);
+  --theme-sticky: rgba(10, 19, 18, 0.80);
+  --theme-surface: rgba(22, 36, 34, 0.44);
+  --theme-surface-90: rgba(18, 30, 28, 0.56);
+  --theme-surface-60: rgba(16, 28, 26, 0.42);
+  --theme-card: rgba(28, 44, 42, 0.46);
+  --theme-card-70: rgba(22, 36, 34, 0.48);
+  --theme-card-hover: rgba(42, 68, 64, 0.52);
+  --theme-modal: rgba(14, 26, 24, 0.88);
+  --theme-inset: rgba(9, 16, 15, 0.48);
+  --theme-inset-85: rgba(9, 16, 15, 0.78);
+  --theme-inset-90: rgba(9, 16, 15, 0.86);
+  --theme-elevated: rgba(34, 54, 50, 0.52);
+  --theme-border: rgba(255, 255, 255, 0.11);
+  --theme-border-subtle: rgba(255, 255, 255, 0.08);
+  --theme-border-strong: rgba(92, 225, 198, 0.52);
+  --theme-accent: #149A80;
+  --theme-accent-90: rgba(20, 154, 128, 0.90);
+  --theme-accent-hover: #1EB89A;
+  --theme-accent-bright: #5CE1C6;
+  --theme-accent-soft: #99F6E4;
+  --theme-accent-pale: #CCFBF1;
+  --theme-accent-rgb: 92, 225, 198;
+  --theme-grad-from: #0F766E;
+  --theme-grad-to: #5CE1C6;
+}
+
+/* 6. Violet Glass (Obsidian Plum-Violet + Subtle Teal Glow + Electric Violet) */
+html[data-theme="violet_glass"] {
+  --theme-bg: #08060E;
+  --theme-chrome: rgba(20, 17, 32, 0.50);
+  --theme-sticky: rgba(14, 12, 24, 0.80);
+  --theme-surface: rgba(24, 21, 38, 0.48);
+  --theme-surface-90: rgba(20, 17, 32, 0.60);
+  --theme-surface-60: rgba(18, 15, 28, 0.44);
+  --theme-card: rgba(30, 26, 48, 0.48);
+  --theme-card-70: rgba(24, 21, 38, 0.50);
+  --theme-card-hover: rgba(46, 38, 76, 0.56);
+  --theme-modal: rgba(18, 15, 30, 0.88);
+  --theme-inset: rgba(12, 10, 20, 0.54);
+  --theme-inset-85: rgba(12, 10, 20, 0.80);
+  --theme-inset-90: rgba(12, 10, 20, 0.88);
+  --theme-elevated: rgba(38, 32, 62, 0.54);
+  --theme-border: rgba(255, 255, 255, 0.11);
+  --theme-border-subtle: rgba(255, 255, 255, 0.08);
+  --theme-border-strong: rgba(139, 92, 246, 0.55);
+  --theme-accent: #7B4DFF;
+  --theme-accent-90: rgba(123, 77, 255, 0.92);
+  --theme-accent-hover: #8E66FF;
+  --theme-accent-bright: #9D7BFF;
+  --theme-accent-soft: #C4B5FD;
+  --theme-accent-pale: #E9D8FD;
+  --theme-accent-rgb: 123, 77, 255;
+  --theme-grad-from: #6234E8;
+  --theme-grad-to: #9D7BFF;
+}
+
+/* 7. Solar Glass (Misty Steel-Slate Frost + Translucent Airy Glass + Midnight Blue Icons) */
+html[data-theme="solar_glass"] {
+  --theme-bg: #0D1A25;
+  --theme-chrome: rgba(20, 36, 50, 0.50);
+  --theme-sticky: rgba(14, 27, 38, 0.80);
+  --theme-surface: rgba(48, 72, 92, 0.34);
+  --theme-surface-90: rgba(34, 56, 74, 0.56);
+  --theme-surface-60: rgba(26, 46, 62, 0.40);
+  --theme-card: rgba(62, 92, 116, 0.34);
+  --theme-card-70: rgba(44, 68, 88, 0.42);
+  --theme-card-hover: rgba(84, 118, 144, 0.46);
+  --theme-modal: rgba(18, 34, 48, 0.86);
+  --theme-inset: rgba(18, 34, 48, 0.44);
+  --theme-inset-85: rgba(14, 26, 38, 0.78);
+  --theme-inset-90: rgba(14, 26, 38, 0.86);
+  --theme-elevated: rgba(74, 106, 132, 0.44);
+  --theme-border: rgba(255, 255, 255, 0.22);
+  --theme-border-subtle: rgba(255, 255, 255, 0.13);
+  --theme-border-strong: rgba(59, 130, 246, 0.55);
+  --theme-accent: #3B82F6;
+  --theme-accent-90: rgba(37, 99, 235, 0.92);
+  --theme-accent-hover: #2563EB;
+  --theme-accent-bright: #60A5FA;
+  --theme-accent-soft: #93C5FD;
+  --theme-accent-pale: #DBEAFE;
+  --theme-accent-rgb: 59, 130, 246;
+  --theme-grad-from: #1D4ED8;
+  --theme-grad-to: #3B82F6;
+}
+
+/* 8. Stone Glass (Warm Limestone Mist + Mossy River Stone + Smoky Frosted Glass) */
+html[data-theme="stone_glass"] {
+  --theme-bg: #22201B;
+  --theme-chrome: rgba(34, 31, 26, 0.46);
+  --theme-sticky: rgba(30, 28, 24, 0.76);
+  --theme-surface: rgba(96, 90, 80, 0.28);
+  --theme-surface-90: rgba(68, 63, 56, 0.50);
+  --theme-surface-60: rgba(54, 50, 44, 0.36);
+  --theme-card: rgba(112, 104, 92, 0.28);
+  --theme-card-70: rgba(82, 76, 68, 0.38);
+  --theme-card-hover: rgba(138, 129, 116, 0.38);
+  --theme-modal: rgba(40, 37, 32, 0.80);
+  --theme-inset: rgba(24, 22, 19, 0.40);
+  --theme-inset-85: rgba(24, 22, 19, 0.74);
+  --theme-inset-90: rgba(24, 22, 19, 0.84);
+  --theme-elevated: rgba(126, 118, 106, 0.34);
+  --theme-border: rgba(255, 255, 255, 0.20);
+  --theme-border-subtle: rgba(255, 255, 255, 0.12);
+  --theme-border-strong: rgba(236, 230, 218, 0.48);
+  --theme-accent: #686153;
+  --theme-accent-90: rgba(104, 97, 83, 0.90);
+  --theme-accent-hover: #7E7666;
+  --theme-accent-bright: #E5DDD0;
+  --theme-accent-soft: #EFE9DF;
+  --theme-accent-pale: #F7F4EE;
+  --theme-accent-rgb: 222, 214, 200;
+  --theme-grad-from: #6B6650;
+  --theme-grad-to: #C9C1B0;
+}
+
+/* ============================================================================
+   SHARED DARK / GLASS THEME MAPPINGS
+   Applies uniformly to: obsidian, forest, royal, glass, mint_glass, violet_glass, solar_glass, stone_glass
+   ============================================================================ */
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) body,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .app-root-canvas {
+  background-color: var(--theme-bg) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .app-topbar,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .app-bottomnav,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .wt-topbar,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .ht-header,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .ht-thead,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .ht-th {
+  background-color: var(--theme-chrome) !important;
+  border-color: var(--theme-border) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .ht-sticky {
+  background-color: var(--theme-sticky) !important;
+  border-color: var(--theme-border) !important;
+}
+
+/* Active Bottom Navigation Item Accent */
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .app-bottomnav button.text-white {
+  color: var(--theme-accent-bright) !important;
+}
+
+/* Card & Panel Surfaces */
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#0D1527\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#0E1528\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#0E1626\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#0E172A\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#121B30\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-neutral-900 {
+  background-color: var(--theme-surface) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#0D1527\]\/90 {
+  background-color: var(--theme-surface-90) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#0E1524\]\/60 {
+  background-color: var(--theme-surface-60) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#101b33\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#111A2E\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#131D33\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#151D30\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-slate-800,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-slate-800\/80,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-slate-900\/90,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-neutral-800,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-neutral-800\/50,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-neutral-800\/80 {
+  background-color: var(--theme-card) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#131D33\]\/70 {
+  background-color: var(--theme-card-70) !important;
+}
+
+/* Modal & Dialog Containers */
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#0B132B\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#0F182B\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#0C1322\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#1A233A\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .fixed .bg-\[\#131D33\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .fixed .bg-\[\#151D30\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .fixed .bg-\[\#0B1120\] {
+  background-color: var(--theme-modal) !important;
+}
+
+/* Inset Inputs, Tracks & Chips */
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#0B1120\]:not(.app-root-canvas):not(.app-topbar):not(.app-bottomnav):not(.wt-topbar):not(.ht-header):not(.ht-thead):not(.ht-th):not(.ht-sticky),
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#0B1120\]\/60,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#090E1A\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#080E1B\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#070C16\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#10182C\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#141E34\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#142346\] {
+  background-color: var(--theme-inset) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#090E1A\]\/85 {
+  background-color: var(--theme-inset-85) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#090E1A\]\/90 {
+  background-color: var(--theme-inset-90) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#18233C\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#1C2946\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#1E293B\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-neutral-700,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-slate-700 {
+  background-color: var(--theme-elevated) !important;
+}
+
+/* Card & Avatar Gradients */
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .from-\[\#131D33\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .from-slate-900 {
+  --tw-gradient-from: var(--theme-card) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .via-slate-800 {
+  --tw-gradient-via: var(--theme-surface) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .to-\[\#0D1527\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .to-blue-950 {
+  --tw-gradient-to: var(--theme-bg) !important;
+}
+
+/* Surface Hover States */
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-\[\#131E35\]:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-\[\#131F38\]:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-\[\#16233E\]:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-\[\#1A2846\]:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-neutral-700:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-neutral-800:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-slate-700:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .group:hover .group-hover\:bg-\[\#111A2E\] {
+  background-color: var(--theme-card-hover) !important;
+}
+
+/* Accent Tinted Pill & Icon Surfaces */
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-blue-500\/10 {
+  background-color: rgba(var(--theme-accent-rgb), 0.10) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-blue-500\/15 {
+  background-color: rgba(var(--theme-accent-rgb), 0.15) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-blue-500\/20,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-blue-600\/20,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-indigo-500\/20,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-blue-500\/20:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-blue-900\/20:hover {
+  background-color: rgba(var(--theme-accent-rgb), 0.20) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-blue-500\/25:hover {
+  background-color: rgba(var(--theme-accent-rgb), 0.25) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-blue-600\/30,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-blue-900\/40,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-blue-950\/40,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-blue-950\/60,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-blue-500\/30:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-blue-900\/30:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-blue-900\/40:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-blue-950\/60:hover {
+  background-color: rgba(var(--theme-accent-rgb), 0.28) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-blue-950\/20:hover {
+  background-color: rgba(var(--theme-accent-rgb), 0.10) !important;
+}
+
+/* Solid Accent Buttons, Pills & Indicators */
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-blue-400 {
+  background-color: var(--theme-accent-bright) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-blue-500,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-blue-600,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#2563EB\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-\[\#284A8A\] {
+  background-color: var(--theme-accent) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .bg-blue-600\/90 {
+  background-color: var(--theme-accent-90) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-blue-500:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-blue-600:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:bg-\[\#3158A3\]:hover {
+  background-color: var(--theme-accent-hover) !important;
+}
+
+/* Borders & Dividers */
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .divide-blue-900\/25 > :not(:last-child) {
+  border-color: var(--theme-border-subtle) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-\[\#1E2B48\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-\[\#131D33\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-\[\#0B1120\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-slate-700\/60,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-slate-700\/80,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-slate-800,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-slate-800\/80,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-neutral-700,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-neutral-700\/30,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-neutral-700\/40,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-neutral-700\/80,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-neutral-800,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-900,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-900\/20,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-900\/25,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-900\/30,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-900\/35,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-900\/40,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-900\/50 {
+  border-color: var(--theme-border) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-400,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-500,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:border-blue-400:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:border-blue-500:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .focus\:border-blue-400:focus,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .focus\:border-blue-500:focus,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .focus-within\:border-blue-500:focus-within {
+  border-color: var(--theme-accent-bright) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-400\/30,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-500\/20,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-500\/30,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-500\/35,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-500\/40,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-500\/50,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .border-blue-500\/60,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:border-blue-500\/40:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:border-blue-500\/50:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:border-blue-500\/60:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:border-blue-600\/60:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:border-blue-700:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:border-blue-700\/50:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:border-blue-700\/60:hover {
+  border-color: var(--theme-border-strong) !important;
+}
+
+/* Text Accent & Highlight Classes */
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-500,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-400,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-indigo-400,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:text-blue-400:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .group:hover .group-hover\:text-blue-400 {
+  color: var(--theme-accent-bright) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-400\/80 {
+  color: rgba(var(--theme-accent-rgb), 0.85) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-300,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:text-blue-300:hover {
+  color: var(--theme-accent-soft) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-300\/45 {
+  color: rgba(var(--theme-accent-rgb), 0.55) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-300\/50 {
+  color: rgba(var(--theme-accent-rgb), 0.60) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-300\/60 {
+  color: rgba(var(--theme-accent-rgb), 0.68) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-300\/70,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-200\/70 {
+  color: rgba(var(--theme-accent-rgb), 0.78) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-300\/80,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-200\/80 {
+  color: rgba(var(--theme-accent-rgb), 0.88) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-100,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-200,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .text-blue-200\/90,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:text-blue-200:hover,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .group:hover .group-hover\:text-blue-200 {
+  color: var(--theme-accent-pale) !important;
+}
+
+/* Progress Charts, Feature Gradients & Rings/Shadows */
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .from-blue-700,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .from-blue-600 {
+  --tw-gradient-from: var(--theme-grad-from) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .from-blue-500 {
+  --tw-gradient-from: var(--theme-grad-to) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .to-blue-500 {
+  --tw-gradient-to: var(--theme-grad-to) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .from-blue-500\/20 {
+  --tw-gradient-from: rgba(var(--theme-accent-rgb), 0.22) !important;
+}
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .to-blue-500\/5 {
+  --tw-gradient-to: rgba(var(--theme-accent-rgb), 0.05) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .ring-blue-400,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .ring-blue-500\/30,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .ring-blue-500\/50 {
+  --tw-ring-color: rgba(var(--theme-accent-rgb), 0.5) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-blue-500\/20,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-blue-500\/25,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-blue-500\/30,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-blue-500\/40,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-blue-500\/50,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-blue-600\/30,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-blue-600\/40,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-blue-900\/40,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-blue-950\/40,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-blue-950\/60,
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-blue-950\/70 {
+  --tw-shadow-color: rgba(var(--theme-accent-rgb), 0.35) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-\[0_0_12px_rgba\(59\,130\,246\,0\.35\)\],
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-\[0_0_8px_rgba\(59\,130\,246\,0\.35\)\] {
+  box-shadow: 0 0 12px rgba(var(--theme-accent-rgb), 0.42) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .shadow-\[0_0_12px_rgba\(59\,130\,246\,0\.5\)\] {
+  box-shadow: 0 0 14px rgba(var(--theme-accent-rgb), 0.55) !important;
+}
+
+:is(html[data-theme="obsidian"], html[data-theme="forest"], html[data-theme="royal"], html[data-theme="glass"], html[data-theme="mint_glass"], html[data-theme="violet_glass"], html[data-theme="solar_glass"], html[data-theme="stone_glass"]) .hover\:shadow-\[0_4px_20px_rgba\(59\,130\,246\,0\.15\)\]:hover {
+  box-shadow: 0 4px 20px rgba(var(--theme-accent-rgb), 0.22) !important;
+}
+
+/* ============================================================================
+   ATMOSPHERIC BACKDROPS & FROSTED GLASS EFFECTS (Abyssal Glass & Mint Glass)
+   ============================================================================ */
+
+/* Abyssal Glass Backdrop & Frosted Layers */
+html[data-theme="glass"] body,
+html[data-theme="glass"] .app-root-canvas {
+  background-color: #030816 !important;
+  background-image:
+    radial-gradient(ellipse 95% 48% at 50% -6%, rgba(26, 92, 186, 0.72) 0%, rgba(12, 46, 108, 0.36) 44%, transparent 78%),
+    radial-gradient(circle at 82% 76%, rgba(168, 102, 78, 0.25) 0%, rgba(128, 72, 98, 0.14) 36%, transparent 66%),
+    radial-gradient(circle at 18% 84%, rgba(50, 74, 158, 0.28) 0%, transparent 58%),
+    linear-gradient(180deg, #071936 0%, #030816 44%, #02050E 100%) !important;
+  background-attachment: fixed !important;
+}
+
+html[data-theme="glass"] .app-topbar,
+html[data-theme="glass"] .app-bottomnav,
+html[data-theme="glass"] .wt-topbar,
+html[data-theme="glass"] .ht-header,
+html[data-theme="glass"] .ht-thead,
+html[data-theme="glass"] .ht-th,
+html[data-theme="glass"] .ht-sticky {
+  backdrop-filter: blur(22px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(145%) !important;
+}
+
+html[data-theme="glass"] .bg-\[\#0D1527\],
+html[data-theme="glass"] .bg-\[\#0D1527\]\/90,
+html[data-theme="glass"] .bg-\[\#0E1524\]\/60,
+html[data-theme="glass"] .bg-\[\#0E1528\],
+html[data-theme="glass"] .bg-\[\#0E1626\],
+html[data-theme="glass"] .bg-\[\#0E172A\],
+html[data-theme="glass"] .bg-\[\#101b33\],
+html[data-theme="glass"] .bg-\[\#111A2E\],
+html[data-theme="glass"] .bg-\[\#121B30\],
+html[data-theme="glass"] .bg-\[\#131D33\],
+html[data-theme="glass"] .bg-\[\#131D33\]\/70,
+html[data-theme="glass"] .bg-\[\#151D30\],
+html[data-theme="glass"] .bg-slate-800,
+html[data-theme="glass"] .bg-slate-800\/80,
+html[data-theme="glass"] .bg-slate-900\/90,
+html[data-theme="glass"] .bg-neutral-800,
+html[data-theme="glass"] .bg-neutral-800\/50,
+html[data-theme="glass"] .bg-neutral-800\/80,
+html[data-theme="glass"] .bg-neutral-900 {
+  background: linear-gradient(180deg, rgba(22, 54, 108, 0.36) 0%, rgba(12, 26, 56, 0.30) 100%) !important;
+  backdrop-filter: blur(24px) saturate(155%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(155%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 10px 28px rgba(0, 0, 0, 0.35) !important;
+}
+
+html[data-theme="glass"] .bg-\[\#0B132B\],
+html[data-theme="glass"] .bg-\[\#0F182B\],
+html[data-theme="glass"] .bg-\[\#0C1322\],
+html[data-theme="glass"] .bg-\[\#1A233A\],
+html[data-theme="glass"] .fixed .bg-\[\#131D33\],
+html[data-theme="glass"] .fixed .bg-\[\#151D30\],
+html[data-theme="glass"] .fixed .bg-\[\#0B1120\] {
+  background: linear-gradient(180deg, rgba(16, 40, 84, 0.80) 0%, rgba(8, 18, 42, 0.86) 100%) !important;
+  backdrop-filter: blur(28px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 20px 44px rgba(0, 0, 0, 0.55) !important;
+}
+
+html[data-theme="glass"] .bg-\[\#0B1120\]:not(.app-root-canvas):not(.app-topbar):not(.app-bottomnav):not(.wt-topbar):not(.ht-header):not(.ht-thead):not(.ht-th):not(.ht-sticky),
+html[data-theme="glass"] .bg-\[\#0B1120\]\/60,
+html[data-theme="glass"] .bg-\[\#090E1A\],
+html[data-theme="glass"] .bg-\[\#080E1B\],
+html[data-theme="glass"] .bg-\[\#070C16\],
+html[data-theme="glass"] .bg-\[\#10182C\],
+html[data-theme="glass"] .bg-\[\#141E34\],
+html[data-theme="glass"] .bg-\[\#142346\],
+html[data-theme="glass"] .bg-\[\#18233C\],
+html[data-theme="glass"] .bg-\[\#1C2946\],
+html[data-theme="glass"] .bg-\[\#1E293B\] {
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+
+html[data-theme="glass"] .hover\:bg-\[\#131E35\]:hover,
+html[data-theme="glass"] .hover\:bg-\[\#131F38\]:hover,
+html[data-theme="glass"] .hover\:bg-\[\#16233E\]:hover,
+html[data-theme="glass"] .hover\:bg-\[\#1A2846\]:hover,
+html[data-theme="glass"] .group:hover .group-hover\:bg-\[\#111A2E\] {
+  background: linear-gradient(180deg, rgba(32, 74, 144, 0.48) 0%, rgba(18, 42, 88, 0.44) 100%) !important;
+}
+
+/* Mint Glass Backdrop & Frosted Layers */
+html[data-theme="mint_glass"] body,
+html[data-theme="mint_glass"] .app-root-canvas {
+  background-color: #050A09 !important;
+  background-image:
+    radial-gradient(ellipse 85% 42% at 22% -4%, rgba(64, 183, 150, 0.56) 0%, rgba(28, 118, 96, 0.28) 42%, transparent 74%),
+    radial-gradient(ellipse 75% 40% at 88% 4%, rgba(20, 114, 122, 0.44) 0%, rgba(12, 68, 76, 0.22) 45%, transparent 76%),
+    radial-gradient(ellipse 70% 34% at 50% 60%, rgba(32, 134, 112, 0.24) 0%, rgba(16, 74, 62, 0.12) 48%, transparent 76%),
+    radial-gradient(circle at 86% 92%, rgba(24, 96, 86, 0.28) 0%, transparent 56%),
+    linear-gradient(180deg, #0D2923 0%, #071210 38%, #050908 100%) !important;
+  background-attachment: fixed !important;
+}
+
+html[data-theme="mint_glass"] .app-topbar,
+html[data-theme="mint_glass"] .app-bottomnav,
+html[data-theme="mint_glass"] .wt-topbar,
+html[data-theme="mint_glass"] .ht-header,
+html[data-theme="mint_glass"] .ht-thead,
+html[data-theme="mint_glass"] .ht-th,
+html[data-theme="mint_glass"] .ht-sticky {
+  backdrop-filter: blur(22px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(145%) !important;
+}
+
+html[data-theme="mint_glass"] .bg-\[\#0D1527\],
+html[data-theme="mint_glass"] .bg-\[\#0D1527\]\/90,
+html[data-theme="mint_glass"] .bg-\[\#0E1524\]\/60,
+html[data-theme="mint_glass"] .bg-\[\#0E1528\],
+html[data-theme="mint_glass"] .bg-\[\#0E1626\],
+html[data-theme="mint_glass"] .bg-\[\#0E172A\],
+html[data-theme="mint_glass"] .bg-\[\#101b33\],
+html[data-theme="mint_glass"] .bg-\[\#111A2E\],
+html[data-theme="mint_glass"] .bg-\[\#121B30\],
+html[data-theme="mint_glass"] .bg-\[\#131D33\],
+html[data-theme="mint_glass"] .bg-\[\#131D33\]\/70,
+html[data-theme="mint_glass"] .bg-\[\#151D30\],
+html[data-theme="mint_glass"] .bg-slate-800,
+html[data-theme="mint_glass"] .bg-slate-800\/80,
+html[data-theme="mint_glass"] .bg-slate-900\/90,
+html[data-theme="mint_glass"] .bg-neutral-800,
+html[data-theme="mint_glass"] .bg-neutral-800\/50,
+html[data-theme="mint_glass"] .bg-neutral-800\/80,
+html[data-theme="mint_glass"] .bg-neutral-900 {
+  background: linear-gradient(180deg, rgba(32, 48, 46, 0.44) 0%, rgba(16, 26, 25, 0.48) 100%) !important;
+  backdrop-filter: blur(24px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(145%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 10px 28px rgba(0, 0, 0, 0.42) !important;
+}
+
+html[data-theme="mint_glass"] .bg-\[\#0B132B\],
+html[data-theme="mint_glass"] .bg-\[\#0F182B\],
+html[data-theme="mint_glass"] .bg-\[\#0C1322\],
+html[data-theme="mint_glass"] .bg-\[\#1A233A\],
+html[data-theme="mint_glass"] .fixed .bg-\[\#131D33\],
+html[data-theme="mint_glass"] .fixed .bg-\[\#151D30\],
+html[data-theme="mint_glass"] .fixed .bg-\[\#0B1120\] {
+  background: linear-gradient(180deg, rgba(22, 38, 36, 0.84) 0%, rgba(11, 20, 19, 0.90) 100%) !important;
+  backdrop-filter: blur(28px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(150%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 20px 44px rgba(0, 0, 0, 0.60) !important;
+}
+
+html[data-theme="mint_glass"] .bg-\[\#0B1120\]:not(.app-root-canvas):not(.app-topbar):not(.app-bottomnav):not(.wt-topbar):not(.ht-header):not(.ht-thead):not(.ht-th):not(.ht-sticky),
+html[data-theme="mint_glass"] .bg-\[\#0B1120\]\/60,
+html[data-theme="mint_glass"] .bg-\[\#090E1A\],
+html[data-theme="mint_glass"] .bg-\[\#080E1B\],
+html[data-theme="mint_glass"] .bg-\[\#070C16\],
+html[data-theme="mint_glass"] .bg-\[\#10182C\],
+html[data-theme="mint_glass"] .bg-\[\#141E34\],
+html[data-theme="mint_glass"] .bg-\[\#142346\],
+html[data-theme="mint_glass"] .bg-\[\#18233C\],
+html[data-theme="mint_glass"] .bg-\[\#1C2946\],
+html[data-theme="mint_glass"] .bg-\[\#1E293B\] {
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+
+html[data-theme="mint_glass"] .hover\:bg-\[\#131E35\]:hover,
+html[data-theme="mint_glass"] .hover\:bg-\[\#131F38\]:hover,
+html[data-theme="mint_glass"] .hover\:bg-\[\#16233E\]:hover,
+html[data-theme="mint_glass"] .hover\:bg-\[\#1A2846\]:hover,
+html[data-theme="mint_glass"] .group:hover .group-hover\:bg-\[\#111A2E\] {
+  background: linear-gradient(180deg, rgba(44, 72, 68, 0.52) 0%, rgba(22, 38, 36, 0.50) 100%) !important;
+}
+
+/* Violet Glass Backdrop & Frosted Layers */
+html[data-theme="violet_glass"] body,
+html[data-theme="violet_glass"] .app-root-canvas {
+  background-color: #08060E !important;
+  background-image:
+    radial-gradient(ellipse 80% 42% at 80% -4%, rgba(92, 54, 178, 0.50) 0%, rgba(48, 28, 102, 0.24) 44%, transparent 76%),
+    radial-gradient(ellipse 68% 36% at 32% 38%, rgba(112, 68, 224, 0.24) 0%, rgba(56, 32, 128, 0.12) 48%, transparent 74%),
+    radial-gradient(ellipse 62% 34% at 14% 72%, rgba(28, 134, 120, 0.22) 0%, rgba(16, 78, 72, 0.10) 48%, transparent 74%),
+    radial-gradient(circle at 86% 84%, rgba(108, 66, 214, 0.22) 0%, transparent 56%),
+    linear-gradient(180deg, #130D24 0%, #090710 42%, #07050C 100%) !important;
+  background-attachment: fixed !important;
+}
+
+html[data-theme="violet_glass"] .app-topbar,
+html[data-theme="violet_glass"] .app-bottomnav,
+html[data-theme="violet_glass"] .wt-topbar,
+html[data-theme="violet_glass"] .ht-header,
+html[data-theme="violet_glass"] .ht-thead,
+html[data-theme="violet_glass"] .ht-th,
+html[data-theme="violet_glass"] .ht-sticky {
+  backdrop-filter: blur(22px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(150%) !important;
+}
+
+html[data-theme="violet_glass"] .bg-\[\#0D1527\],
+html[data-theme="violet_glass"] .bg-\[\#0D1527\]\/90,
+html[data-theme="violet_glass"] .bg-\[\#0E1524\]\/60,
+html[data-theme="violet_glass"] .bg-\[\#0E1528\],
+html[data-theme="violet_glass"] .bg-\[\#0E1626\],
+html[data-theme="violet_glass"] .bg-\[\#0E172A\],
+html[data-theme="violet_glass"] .bg-\[\#101b33\],
+html[data-theme="violet_glass"] .bg-\[\#111A2E\],
+html[data-theme="violet_glass"] .bg-\[\#121B30\],
+html[data-theme="violet_glass"] .bg-\[\#131D33\],
+html[data-theme="violet_glass"] .bg-\[\#131D33\]\/70,
+html[data-theme="violet_glass"] .bg-\[\#151D30\],
+html[data-theme="violet_glass"] .bg-slate-800,
+html[data-theme="violet_glass"] .bg-slate-800\/80,
+html[data-theme="violet_glass"] .bg-slate-900\/90,
+html[data-theme="violet_glass"] .bg-neutral-800,
+html[data-theme="violet_glass"] .bg-neutral-800\/50,
+html[data-theme="violet_glass"] .bg-neutral-800\/80,
+html[data-theme="violet_glass"] .bg-neutral-900 {
+  background: linear-gradient(135deg, rgba(46, 38, 72, 0.44) 0%, rgba(20, 17, 32, 0.50) 58%, rgba(30, 24, 52, 0.46) 100%) !important;
+  backdrop-filter: blur(24px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(150%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 12px 30px rgba(0, 0, 0, 0.46) !important;
+}
+
+html[data-theme="violet_glass"] .bg-\[\#0B132B\],
+html[data-theme="violet_glass"] .bg-\[\#0F182B\],
+html[data-theme="violet_glass"] .bg-\[\#0C1322\],
+html[data-theme="violet_glass"] .bg-\[\#1A233A\],
+html[data-theme="violet_glass"] .fixed .bg-\[\#131D33\],
+html[data-theme="violet_glass"] .fixed .bg-\[\#151D30\],
+html[data-theme="violet_glass"] .fixed .bg-\[\#0B1120\] {
+  background: linear-gradient(180deg, rgba(32, 26, 54, 0.86) 0%, rgba(16, 13, 28, 0.92) 100%) !important;
+  backdrop-filter: blur(28px) saturate(155%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(155%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 20px 44px rgba(0, 0, 0, 0.62) !important;
+}
+
+html[data-theme="violet_glass"] .bg-\[\#0B1120\]:not(.app-root-canvas):not(.app-topbar):not(.app-bottomnav):not(.wt-topbar):not(.ht-header):not(.ht-thead):not(.ht-th):not(.ht-sticky),
+html[data-theme="violet_glass"] .bg-\[\#0B1120\]\/60,
+html[data-theme="violet_glass"] .bg-\[\#090E1A\],
+html[data-theme="violet_glass"] .bg-\[\#080E1B\],
+html[data-theme="violet_glass"] .bg-\[\#070C16\],
+html[data-theme="violet_glass"] .bg-\[\#10182C\],
+html[data-theme="violet_glass"] .bg-\[\#141E34\],
+html[data-theme="violet_glass"] .bg-\[\#142346\],
+html[data-theme="violet_glass"] .bg-\[\#18233C\],
+html[data-theme="violet_glass"] .bg-\[\#1C2946\],
+html[data-theme="violet_glass"] .bg-\[\#1E293B\] {
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+
+html[data-theme="violet_glass"] .hover\:bg-\[\#131E35\]:hover,
+html[data-theme="violet_glass"] .hover\:bg-\[\#131F38\]:hover,
+html[data-theme="violet_glass"] .hover\:bg-\[\#16233E\]:hover,
+html[data-theme="violet_glass"] .hover\:bg-\[\#1A2846\]:hover,
+html[data-theme="violet_glass"] .group:hover .group-hover\:bg-\[\#111A2E\] {
+  background: linear-gradient(135deg, rgba(64, 50, 108, 0.56) 0%, rgba(34, 28, 56, 0.56) 100%) !important;
+}
+
+/* Solar Glass Backdrop & Frosted Layers */
+html[data-theme="solar_glass"] body,
+html[data-theme="solar_glass"] .app-root-canvas {
+  background-color: #0D1A25 !important;
+  background-image:
+    radial-gradient(ellipse 85% 44% at 18% -4%, rgba(52, 110, 152, 0.58) 0%, rgba(28, 66, 98, 0.28) 46%, transparent 78%),
+    radial-gradient(ellipse 72% 46% at 68% 48%, rgba(164, 192, 212, 0.30) 0%, rgba(92, 128, 156, 0.16) 46%, transparent 76%),
+    radial-gradient(circle at 26% 74%, rgba(59, 130, 246, 0.16) 0%, transparent 56%),
+    radial-gradient(circle at 82% 86%, rgba(44, 88, 120, 0.34) 0%, transparent 58%),
+    linear-gradient(180deg, #163044 0%, #102332 45%, #0B1620 100%) !important;
+  background-attachment: fixed !important;
+}
+
+html[data-theme="solar_glass"] .app-topbar,
+html[data-theme="solar_glass"] .app-bottomnav,
+html[data-theme="solar_glass"] .wt-topbar,
+html[data-theme="solar_glass"] .ht-header,
+html[data-theme="solar_glass"] .ht-thead,
+html[data-theme="solar_glass"] .ht-th,
+html[data-theme="solar_glass"] .ht-sticky {
+  backdrop-filter: blur(22px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(140%) !important;
+}
+
+html[data-theme="solar_glass"] .bg-\[\#0D1527\],
+html[data-theme="solar_glass"] .bg-\[\#0D1527\]\/90,
+html[data-theme="solar_glass"] .bg-\[\#0E1524\]\/60,
+html[data-theme="solar_glass"] .bg-\[\#0E1528\],
+html[data-theme="solar_glass"] .bg-\[\#0E1626\],
+html[data-theme="solar_glass"] .bg-\[\#0E172A\],
+html[data-theme="solar_glass"] .bg-\[\#101b33\],
+html[data-theme="solar_glass"] .bg-\[\#111A2E\],
+html[data-theme="solar_glass"] .bg-\[\#121B30\],
+html[data-theme="solar_glass"] .bg-\[\#131D33\],
+html[data-theme="solar_glass"] .bg-\[\#131D33\]\/70,
+html[data-theme="solar_glass"] .bg-\[\#151D30\],
+html[data-theme="solar_glass"] .bg-slate-800,
+html[data-theme="solar_glass"] .bg-slate-800\/80,
+html[data-theme="solar_glass"] .bg-slate-900\/90,
+html[data-theme="solar_glass"] .bg-neutral-800,
+html[data-theme="solar_glass"] .bg-neutral-800\/50,
+html[data-theme="solar_glass"] .bg-neutral-800\/80,
+html[data-theme="solar_glass"] .bg-neutral-900 {
+  background: linear-gradient(155deg, rgba(186, 208, 224, 0.24) 0%, rgba(68, 96, 118, 0.30) 52%, rgba(28, 46, 62, 0.40) 100%) !important;
+  backdrop-filter: blur(26px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(145%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 12px 32px rgba(4, 10, 18, 0.38) !important;
+}
+
+html[data-theme="solar_glass"] .bg-\[\#0B132B\],
+html[data-theme="solar_glass"] .bg-\[\#0F182B\],
+html[data-theme="solar_glass"] .bg-\[\#0C1322\],
+html[data-theme="solar_glass"] .bg-\[\#1A233A\],
+html[data-theme="solar_glass"] .fixed .bg-\[\#131D33\],
+html[data-theme="solar_glass"] .fixed .bg-\[\#151D30\],
+html[data-theme="solar_glass"] .fixed .bg-\[\#0B1120\] {
+  background: linear-gradient(180deg, rgba(36, 58, 76, 0.84) 0%, rgba(16, 30, 44, 0.90) 100%) !important;
+  backdrop-filter: blur(28px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(145%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 20px 44px rgba(0, 0, 0, 0.55) !important;
+}
+
+html[data-theme="solar_glass"] .bg-\[\#0B1120\]:not(.app-root-canvas):not(.app-topbar):not(.app-bottomnav):not(.wt-topbar):not(.ht-header):not(.ht-thead):not(.ht-th):not(.ht-sticky),
+html[data-theme="solar_glass"] .bg-\[\#0B1120\]\/60,
+html[data-theme="solar_glass"] .bg-\[\#090E1A\],
+html[data-theme="solar_glass"] .bg-\[\#080E1B\],
+html[data-theme="solar_glass"] .bg-\[\#070C16\],
+html[data-theme="solar_glass"] .bg-\[\#10182C\],
+html[data-theme="solar_glass"] .bg-\[\#141E34\],
+html[data-theme="solar_glass"] .bg-\[\#142346\],
+html[data-theme="solar_glass"] .bg-\[\#18233C\],
+html[data-theme="solar_glass"] .bg-\[\#1C2946\],
+html[data-theme="solar_glass"] .bg-\[\#1E293B\] {
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+}
+
+html[data-theme="solar_glass"] .hover\:bg-\[\#131E35\]:hover,
+html[data-theme="solar_glass"] .hover\:bg-\[\#131F38\]:hover,
+html[data-theme="solar_glass"] .hover\:bg-\[\#16233E\]:hover,
+html[data-theme="solar_glass"] .hover\:bg-\[\#1A2846\]:hover,
+html[data-theme="solar_glass"] .group:hover .group-hover\:bg-\[\#111A2E\] {
+  background: linear-gradient(155deg, rgba(164, 192, 214, 0.30) 0%, rgba(56, 86, 110, 0.46) 100%) !important;
+}
+
+/* Stone Glass Backdrop & Frosted Layers */
+html[data-theme="stone_glass"] body,
+html[data-theme="stone_glass"] .app-root-canvas {
+  background-color: #22201B !important;
+  background-image:
+    radial-gradient(ellipse 92% 44% at 50% -4%, rgba(218, 212, 200, 0.36) 0%, rgba(164, 157, 144, 0.18) 46%, transparent 78%),
+    radial-gradient(ellipse 76% 42% at 52% 48%, rgba(196, 189, 176, 0.24) 0%, rgba(132, 126, 112, 0.12) 48%, transparent 78%),
+    radial-gradient(circle at 14% 78%, rgba(98, 94, 62, 0.44) 0%, rgba(62, 59, 40, 0.20) 44%, transparent 72%),
+    radial-gradient(circle at 88% 72%, rgba(86, 82, 54, 0.42) 0%, rgba(54, 51, 35, 0.18) 46%, transparent 74%),
+    linear-gradient(180deg, #4B473E 0%, #2E2B25 44%, #1A1814 100%) !important;
+  background-attachment: fixed !important;
+}
+
+html[data-theme="stone_glass"] .app-topbar,
+html[data-theme="stone_glass"] .app-bottomnav,
+html[data-theme="stone_glass"] .wt-topbar,
+html[data-theme="stone_glass"] .ht-header,
+html[data-theme="stone_glass"] .ht-thead,
+html[data-theme="stone_glass"] .ht-th,
+html[data-theme="stone_glass"] .ht-sticky {
+  backdrop-filter: blur(24px) saturate(130%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(130%) !important;
+}
+
+html[data-theme="stone_glass"] .bg-\[\#0D1527\],
+html[data-theme="stone_glass"] .bg-\[\#0D1527\]\/90,
+html[data-theme="stone_glass"] .bg-\[\#0E1524\]\/60,
+html[data-theme="stone_glass"] .bg-\[\#0E1528\],
+html[data-theme="stone_glass"] .bg-\[\#0E1626\],
+html[data-theme="stone_glass"] .bg-\[\#0E172A\],
+html[data-theme="stone_glass"] .bg-\[\#101b33\],
+html[data-theme="stone_glass"] .bg-\[\#111A2E\],
+html[data-theme="stone_glass"] .bg-\[\#121B30\],
+html[data-theme="stone_glass"] .bg-\[\#131D33\],
+html[data-theme="stone_glass"] .bg-\[\#131D33\]\/70,
+html[data-theme="stone_glass"] .bg-\[\#151D30\],
+html[data-theme="stone_glass"] .bg-slate-800,
+html[data-theme="stone_glass"] .bg-slate-800\/80,
+html[data-theme="stone_glass"] .bg-slate-900\/90,
+html[data-theme="stone_glass"] .bg-neutral-800,
+html[data-theme="stone_glass"] .bg-neutral-800\/50,
+html[data-theme="stone_glass"] .bg-neutral-800\/80,
+html[data-theme="stone_glass"] .bg-neutral-900 {
+  background: linear-gradient(160deg, rgba(168, 160, 146, 0.24) 0%, rgba(90, 84, 74, 0.30) 52%, rgba(44, 41, 35, 0.40) 100%) !important;
+  backdrop-filter: blur(28px) saturate(135%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(135%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 14px 34px rgba(10, 9, 7, 0.38) !important;
+}
+
+html[data-theme="stone_glass"] .bg-\[\#0B132B\],
+html[data-theme="stone_glass"] .bg-\[\#0F182B\],
+html[data-theme="stone_glass"] .bg-\[\#0C1322\],
+html[data-theme="stone_glass"] .bg-\[\#1A233A\],
+html[data-theme="stone_glass"] .fixed .bg-\[\#131D33\],
+html[data-theme="stone_glass"] .fixed .bg-\[\#151D30\],
+html[data-theme="stone_glass"] .fixed .bg-\[\#0B1120\] {
+  background: linear-gradient(180deg, rgba(68, 63, 55, 0.80) 0%, rgba(36, 33, 28, 0.88) 100%) !important;
+  backdrop-filter: blur(30px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(30px) saturate(140%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 22px 48px rgba(0, 0, 0, 0.55) !important;
+}
+
+html[data-theme="stone_glass"] .bg-\[\#0B1120\]:not(.app-root-canvas):not(.app-topbar):not(.app-bottomnav):not(.wt-topbar):not(.ht-header):not(.ht-thead):not(.ht-th):not(.ht-sticky),
+html[data-theme="stone_glass"] .bg-\[\#0B1120\]\/60,
+html[data-theme="stone_glass"] .bg-\[\#090E1A\],
+html[data-theme="stone_glass"] .bg-\[\#080E1B\],
+html[data-theme="stone_glass"] .bg-\[\#070C16\],
+html[data-theme="stone_glass"] .bg-\[\#10182C\],
+html[data-theme="stone_glass"] .bg-\[\#141E34\],
+html[data-theme="stone_glass"] .bg-\[\#142346\],
+html[data-theme="stone_glass"] .bg-\[\#18233C\],
+html[data-theme="stone_glass"] .bg-\[\#1C2946\],
+html[data-theme="stone_glass"] .bg-\[\#1E293B\] {
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+}
+
+html[data-theme="stone_glass"] .hover\:bg-\[\#131E35\]:hover,
+html[data-theme="stone_glass"] .hover\:bg-\[\#131F38\]:hover,
+html[data-theme="stone_glass"] .hover\:bg-\[\#16233E\]:hover,
+html[data-theme="stone_glass"] .hover\:bg-\[\#1A2846\]:hover,
+html[data-theme="stone_glass"] .group:hover .group-hover\:bg-\[\#111A2E\] {
+  background: linear-gradient(160deg, rgba(188, 180, 166, 0.30) 0%, rgba(102, 95, 84, 0.44) 100%) !important;
+}
+
+html[data-theme="stone_glass"] .text-neutral-500 {
+  color: #ACA598 !important;
+}
+html[data-theme="stone_glass"] .text-neutral-400,
+html[data-theme="stone_glass"] .text-slate-400 {
+  color: #CEC8BC !important;
+}
+html[data-theme="stone_glass"] .text-slate-300 {
+  color: #E5E0D7 !important;
+}
+
+/* ============================================================================
+   LIGHT THEMES (Clean Light & Ocean Breeze)
+   ============================================================================ */
+
+html[data-theme="light"] .app-bottomnav button.text-neutral-900 {
+  color: #2563EB !important;
+}
+
+html[data-theme="sky"] body,
+html[data-theme="sky"] .app-root-canvas {
+  background-color: #EBF5FF !important;
+  background-image:
+    radial-gradient(ellipse 90% 45% at 50% -5%, rgba(14, 165, 233, 0.16) 0%, transparent 70%),
+    linear-gradient(180deg, #E8F4FF 0%, #F2F8FF 55%, #EBF5FF 100%) !important;
+}
+
+html[data-theme="sky"] .app-topbar,
+html[data-theme="sky"] .app-bottomnav,
+html[data-theme="sky"] .wt-topbar,
+html[data-theme="sky"] .ht-header,
+html[data-theme="sky"] .ht-thead,
+html[data-theme="sky"] .ht-th {
+  background-color: rgba(240, 248, 255, 0.90) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+  border-color: #BAE6FD !important;
+}
+
+html[data-theme="sky"] .ht-sticky {
+  background-color: #F2F9FF !important;
+  border-color: #BAE6FD !important;
+}
+
+html[data-theme="sky"] .app-bottomnav button.text-neutral-900 {
+  color: #0284C7 !important;
+}
+
+html[data-theme="sky"] .bg-white { background-color: #F7FBFF !important; }
+html[data-theme="sky"] .bg-neutral-50,
+html[data-theme="sky"] .bg-slate-50 { background-color: #EDF6FF !important; }
+html[data-theme="sky"] .bg-slate-50\/70 { background-color: rgba(237, 246, 255, 0.78) !important; }
+html[data-theme="sky"] .bg-slate-50\/90 { background-color: rgba(237, 246, 255, 0.92) !important; }
+html[data-theme="sky"] .bg-neutral-100,
+html[data-theme="sky"] .bg-slate-100 { background-color: #E0F0FF !important; }
+html[data-theme="sky"] .bg-neutral-200,
+html[data-theme="sky"] .bg-slate-200 { background-color: #CFE7FF !important; }
+html[data-theme="sky"] .bg-slate-200\/70 { background-color: rgba(207, 231, 255, 0.75) !important; }
+html[data-theme="sky"] .bg-slate-200\/80 { background-color: rgba(207, 231, 255, 0.85) !important; }
+
+html[data-theme="sky"] .hover\:bg-neutral-50:hover,
+html[data-theme="sky"] .hover\:bg-slate-50:hover,
+html[data-theme="sky"] .hover\:bg-slate-50\/90:hover { background-color: #EFF7FF !important; }
+html[data-theme="sky"] .hover\:bg-neutral-100:hover,
+html[data-theme="sky"] .hover\:bg-slate-100:hover,
+html[data-theme="sky"] .group:hover .group-hover\:bg-neutral-100 { background-color: #E2F1FF !important; }
+html[data-theme="sky"] .hover\:bg-neutral-200:hover,
+html[data-theme="sky"] .hover\:bg-slate-200:hover { background-color: #CFE7FF !important; }
+html[data-theme="sky"] .hover\:bg-neutral-300:hover { background-color: #BAE0FF !important; }
+
+html[data-theme="sky"] .bg-blue-50 { background-color: #E0F2FE !important; }
+html[data-theme="sky"] .bg-blue-50\/70 { background-color: rgba(224, 242, 254, 0.78) !important; }
+html[data-theme="sky"] .bg-blue-100,
+html[data-theme="sky"] .hover\:bg-blue-100:hover { background-color: #BAE6FD !important; }
+
+html[data-theme="sky"] .border-neutral-200,
+html[data-theme="sky"] .border-slate-200,
+html[data-theme="sky"] .border-blue-200 { border-color: #BAE6FD !important; }
+html[data-theme="sky"] .border-neutral-300,
+html[data-theme="sky"] .border-slate-300,
+html[data-theme="sky"] .border-blue-300 { border-color: #7DD3FC !important; }
+html[data-theme="sky"] .divide-neutral-200 > :not(:last-child) { border-color: #BAE6FD !important; }
+
+html[data-theme="sky"] .bg-blue-500,
+html[data-theme="sky"] .bg-blue-600,
+html[data-theme="sky"] .bg-\[\#2563EB\],
+html[data-theme="sky"] .bg-\[\#284A8A\] { background-color: #0284C7 !important; }
+html[data-theme="sky"] .bg-blue-600\/90 { background-color: rgba(2, 132, 199, 0.92) !important; }
+html[data-theme="sky"] .hover\:bg-blue-500:hover,
+html[data-theme="sky"] .hover\:bg-blue-600:hover,
+html[data-theme="sky"] .hover\:bg-\[\#3158A3\]:hover { background-color: #0EA5E9 !important; }
+
+html[data-theme="sky"] .text-blue-600,
+html[data-theme="sky"] .text-blue-500,
+html[data-theme="sky"] .text-blue-400,
+html[data-theme="sky"] .text-indigo-600,
+html[data-theme="sky"] .hover\:text-blue-600:hover,
+html[data-theme="sky"] .group:hover .group-hover\:text-blue-600 { color: #0284C7 !important; }
+html[data-theme="sky"] .text-blue-700,
+html[data-theme="sky"] .hover\:text-blue-700:hover { color: #0369A1 !important; }
+html[data-theme="sky"] .text-blue-800,
+html[data-theme="sky"] .text-blue-900,
+html[data-theme="sky"] .hover\:text-blue-800:hover { color: #075985 !important; }
+
+html[data-theme="sky"] .hover\:border-blue-300:hover,
+html[data-theme="sky"] .hover\:border-blue-400:hover,
+html[data-theme="sky"] .focus\:border-blue-500:focus,
+html[data-theme="sky"] .focus-within\:border-blue-500:focus-within { border-color: #0EA5E9 !important; }
+
+html[data-theme="sky"] .from-blue-700 { --tw-gradient-from: #0369A1 !important; }
+html[data-theme="sky"] .to-blue-500 { --tw-gradient-to: #0EA5E9 !important; }
+html[data-theme="sky"] .shadow-blue-500\/30,
+html[data-theme="sky"] .shadow-blue-600\/30 { --tw-shadow-color: rgba(2, 132, 199, 0.30) !important; }

@@ -1,18 +1,77 @@
 export interface Task {
   id: string;
-  uid?: string;
   title: string;
+  name?: string;
+  uid?: string;
+  category?: string;
+  reminderTime?: string;
+  reminderEnabled?: boolean;
+  time?: string;
+  icon?: string;
+  priority?: string;
   createdAt?: string;
+  color?: string;
+  isStarred?: boolean;
 }
+
+export interface BreakSettings {
+  sundayBreakEnabled: boolean;
+  breakDates: string[]; // YYYY-MM-DD (max 3 per calendar month YYYY-MM)
+}
+
+export type Completions = {
+  [taskId: string]: {
+    [dateStr: string]: boolean;
+  };
+};
+
+export type TaskCompletionMap = Completions;
 
 export interface Reminder {
   id: string;
   uid?: string;
-  text: string;
-  date: string;
+  taskId?: string;
+  taskName?: string;
+  text?: string;
+  date?: string;
   time: string;
-  completed: boolean;
+  completed?: boolean;
   notified?: boolean;
+  repeatDays?: string[];
+  enabled?: boolean;
 }
 
-export type Completions = Record<string, Record<string, boolean>>;
+export type ReminderItem = Reminder;
+
+export type TabType = 'home' | 'overview' | 'reminders' | 'workout' | 'profile';
+
+export interface WorkoutExercise {
+  id: string;
+  name: string;
+  category: string;
+  sets: number;
+  reps: number;
+  weight?: number;
+  completed: boolean;
+  image?: string;
+  targetMuscles?: string[];
+}
+
+export interface Workout {
+  id: string;
+  name?: string;
+  date: string;
+  exercises: WorkoutExercise[];
+  completed?: boolean;
+}
+
+export interface BodyMeasurementEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  unit: 'in' | 'cm';
+  measurements: Record<string, number>;
+  previousMeasurements?: Record<string, number>;
+  notes?: string;
+  createdAt?: string;
+}
+

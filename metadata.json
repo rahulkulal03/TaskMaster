@@ -1,5 +1,5 @@
 {
   "name": "TaskMaster",
-  "description": "A daily task tracking application with an Excel-like table and a 1-month activity graph.",
+  "description": "Daily habit tracker, reminders, workout logger, and streak rank progression app.",
   "requestFramePermissions": []
 }

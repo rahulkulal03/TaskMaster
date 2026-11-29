@@ -134,6 +134,7 @@ export interface Exercise {
   subPart: string;
   image?: string;
   gifUrl?: string;
+  videoUrl?: string;
   instructions?: string[];
   tips?: string[];
   targetMuscles: string[];
@@ -502,6 +503,155 @@ export const CATEGORIES = [
 ];
 
 export const EXERCISE_DB: Exercise[] = [
+  // ---------------- ABDOMEN ----------------
+  {
+    id: 'abdomen-obliques-1',
+    name: 'Dumbbell Side Plank Hip Lift',
+    category: 'ABDOMEN',
+    mainBodyPart: 'ABDOMEN',
+    subPart: 'Obliques & Core',
+    image: '/assets/aistudio/dumbbell_side_plank_hip_lift.gif',
+    gifUrl: '/assets/aistudio/dumbbell_side_plank_hip_lift.gif',
+    videoUrl: '/assets/aistudio/InShot_20261119_182401831_64646236.mp4',
+    targetMuscles: ['External Obliques', 'Internal Obliques', 'Transverse Abdominis'],
+    secondaryMuscles: ['Rectus Abdominis', 'Quadratus Lumborum', 'Gluteus Medius', 'Shoulder Stabilizers'],
+    defaultSets: 3,
+    defaultReps: 12,
+    instructions: [
+      'Setup & Starting Position: Lie on your side and prop yourself up on your lower forearm with your elbow stacked directly under your shoulder. Stack your feet or stagger them for balance. Rest a dumbbell securely on your top hip with your upper hand holding it in place.',
+      'Elevation & Alignment: Press through your forearm and feet to lift your hips until your body forms a straight, rigid diagonal line from head to heels. Engage your core and glutes.',
+      'Controlled Hip Dip: Inhale as you slowly dip your lower hip toward the floor in a smooth, controlled motion without letting your body twist or collapse forward. Stop just an inch before touching the ground.',
+      'Concentric Drive & Peak Contraction: Exhale sharply and contract your lower obliques to power your hips back up, elevating slightly beyond the neutral line for maximum peak contraction. Squeeze and pause for 1 second at the top.',
+      'Reps & Switch: Complete 10–15 controlled reps, then switch to the other side to train both obliques equally.'
+    ],
+    tips: [
+      'Elbow Alignment: Keep your supporting elbow directly beneath your shoulder to protect the rotator cuff and prevent shoulder fatigue.',
+      'Front-to-Back Plane: Imagine being sandwiched between two panes of glass; do not let your chest cave forward or your hips hinge backward.',
+      'Weight Progression: Start with bodyweight or a light dumbbell (2–5 kg / 5–10 lbs) to master the full range of motion before increasing resistance.',
+      'Breathing Tempo: Inhale deeply as you lower your hips over 2 seconds; exhale forcefully on the hip lift contraction.',
+      'Pelvic Stability: Keep your gluteus medius tight on both sides to keep the pelvis level and prevent strain on the lower back.'
+    ]
+  },
+  {
+    id: 'abdomen-lower-1',
+    name: 'Hanging Leg Raises',
+    category: 'ABDOMEN',
+    mainBodyPart: 'ABDOMEN',
+    subPart: 'Lower Abs',
+    image: imgLowerAbs,
+    gifUrl: imgLowerAbs,
+    videoUrl: '/assets/aistudio/InShot_20261119_184019867_07335ecd.mp4',
+    targetMuscles: ['Lower Rectus Abdominis', 'Iliopsoas (Hip Flexors)'],
+    secondaryMuscles: ['Grip Forearms', 'Lats'],
+    defaultSets: 3,
+    defaultReps: 12,
+    instructions: [
+      'Hang from a pull-up bar with an overhand grip, shoulders engaged.',
+      'Without swinging, exhale and raise your straight legs upward until parallel to the ground or higher.',
+      'Tilt your pelvis backward at the top to fully contract the lower abdominals.',
+      'Inhale as you lower your legs back down under strict control without body swing.'
+    ],
+    tips: [
+      'If straight legs are too difficult, bend your knees to 90 degrees until core strength builds.',
+      'Eliminate swinging by resetting completely at the bottom of each repetition.'
+    ]
+  },
+  {
+    id: 'abdomen-obliques-3',
+    name: 'Weighted Plank Hold',
+    category: 'ABDOMEN',
+    mainBodyPart: 'ABDOMEN',
+    subPart: 'Obliques & Core',
+    image: imgPlank,
+    gifUrl: imgPlank,
+    videoUrl: '/assets/aistudio/InShot_20261119_184042736_c5c3ea44.mp4',
+    targetMuscles: ['Transverse Abdominis', 'Entire Core Bracing'],
+    secondaryMuscles: ['Shoulders', 'Glutes', 'Lower Back'],
+    defaultSets: 3,
+    defaultReps: 60,
+    instructions: [
+      'Place forearms on the floor with elbows directly beneath your shoulders and feet hip-width apart.',
+      'Have a training partner place a weight plate flat on your upper-middle back.',
+      'Engage your abdominal wall, squeeze your glutes, and tuck your pelvis to form a straight line.',
+      'Hold the posture steadily while breathing deep and bracing your core.'
+    ],
+    tips: [
+      'Never allow the weight plate to shift onto your lumbar spine—keep it centered over your thoracic cage.',
+      'Maintain rigid glute and abdominal tension throughout the entire hold.'
+    ]
+  },
+  {
+    id: 'abdomen-obliques-5',
+    name: 'Standing Cable Woodchopper',
+    category: 'ABDOMEN',
+    mainBodyPart: 'ABDOMEN',
+    subPart: 'Obliques & Core',
+    image: imgAbdominals,
+    gifUrl: imgAbdominals,
+    videoUrl: '/assets/aistudio/InShot_20261119_184119539_60a3791d.mp4',
+    targetMuscles: ['Obliques', 'Rotational Core'],
+    secondaryMuscles: ['Shoulders', 'Quadratus Lumborum'],
+    defaultSets: 3,
+    defaultReps: 12,
+    instructions: [
+      'Stand sideways to a high cable pulley with feet shoulder-width apart.',
+      'Grip the handle with both hands and rotate your torso diagonally downward across your body.',
+      'Pivot on your back foot as you bring the handle down past your opposite hip.',
+      'Control the return back to the high starting position under full oblique control.'
+    ],
+    tips: [
+      'Generate torque from your core and hips rather than solely pulling with your arms.',
+      'Keep a slight bend in your elbows and maintain a rigid lumbar spine.'
+    ]
+  },
+  {
+    id: 'abdomen-upper-2',
+    name: 'Decline Bench Weighted Crunch',
+    category: 'ABDOMEN',
+    mainBodyPart: 'ABDOMEN',
+    subPart: 'Upper Abs',
+    image: imgCrunches,
+    gifUrl: imgCrunches,
+    videoUrl: '/assets/aistudio/InShot_20261119_184141481_45e7e7e2.mp4',
+    targetMuscles: ['Upper Rectus Abdominis'],
+    secondaryMuscles: ['Hip Flexors'],
+    defaultSets: 3,
+    defaultReps: 15,
+    instructions: [
+      'Secure your feet on a decline bench and hold a weight plate across your chest.',
+      'Lower your torso backward until parallel or slightly below the bench incline.',
+      'Contract your upper abs to curl your upper spine upward, raising your chest toward the ceiling.',
+      'Hold for 1 second at the top contraction before lowering back down smoothly.'
+    ],
+    tips: [
+      'Maintain constant tension on your upper abdominals without relaxing at the bottom.',
+      'Keep your chin tucked and breathe out forcefully as you rise.'
+    ]
+  },
+  {
+    id: 'abdomen-obliques-6',
+    name: 'Roman Chair Side Oblique Crunch',
+    category: 'ABDOMEN',
+    mainBodyPart: 'ABDOMEN',
+    subPart: 'Obliques & Core',
+    image: imgAbdominals,
+    gifUrl: imgAbdominals,
+    videoUrl: '/assets/aistudio/InShot_20261119_184201571_debb53c1.mp4',
+    targetMuscles: ['External Obliques', 'Internal Obliques', 'Erector Spinae'],
+    secondaryMuscles: ['Quadratus Lumborum', 'Glutes'],
+    defaultSets: 3,
+    defaultReps: 12,
+    instructions: [
+      'Position yourself sideways on a Roman chair or hyperextension bench with your hip supported and feet locked.',
+      'Lower your upper body laterally toward the floor in a controlled descent.',
+      'Contract your obliques powerfully to raise your torso back up to the lateral neutral line.',
+      'Complete all reps on one side before switching.'
+    ],
+    tips: [
+      'Do not hyperextend your lower spine past the neutral parallel alignment.',
+      'Keep your movement strictly in the lateral plane.'
+    ]
+  },
   // ---------------- CHEST ----------------
   {
     id: 'chest-upper-1',

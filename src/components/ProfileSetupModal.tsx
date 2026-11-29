@@ -1,7 +1,8 @@
 import React, { useState, useRef } from 'react';
-import { Camera, Check, User, Sparkles } from 'lucide-react';
+import { Camera, Check, User } from 'lucide-react';
 import { translateTerm } from '../translations';
 import { capitalizeNameInput, formatPersonName } from '../utils/name';
+import { compressAvatarDataUrl } from '../services/firestore/common';
 
 interface ProfileSetupModalProps {
   userData?: any;
@@ -18,14 +19,14 @@ const GENDER_OPTIONS = [
 ];
 
 export function ProfileSetupModal({ userData, language = 'en', isDark = true, onComplete }: ProfileSetupModalProps) {
-  // Extract initial first & last name if valid user profile exists
-  const initialDisplayName = userData?.displayName || '';
-  const nameParts = initialDisplayName.trim().split(' ');
-  const initialFirst = formatPersonName(userData?.firstName || (initialDisplayName && initialDisplayName !== 'Rahul K' ? nameParts[0] : '') || '');
-  const initialLast = formatPersonName(userData?.lastName || (initialDisplayName && initialDisplayName !== 'Rahul K' ? nameParts.slice(1).join(' ') : '') || '');
+  const usernameValue = String(userData?.username || '').trim().replace(/^@+/, '');
 
-  const [firstName, setFirstName] = useState(initialFirst);
-  const [lastName, setLastName] = useState(initialLast);
+  const [firstName, setFirstName] = useState(() =>
+    formatPersonName(userData?.firstName || '')
+  );
+  const [lastName, setLastName] = useState(() =>
+    formatPersonName(userData?.lastName || '')
+  );
   const [dob, setDob] = useState(userData?.dob || '');
   const [height, setHeight] = useState(userData?.height || '');
   const [heightUnit, setHeightUnit] = useState<'cm' | 'ft'>(userData?.heightUnit || 'cm');
@@ -34,7 +35,7 @@ export function ProfileSetupModal({ userData, language = 'en', isDark = true, on
   const [gender, setGender] = useState(userData?.gender || '');
 
   const [profileImage, setProfileImage] = useState<string | null>(
-    localStorage.getItem('user_profile_avatar') || userData?.avatarUrl || userData?.photoURL || null
+    userData?.avatarUrl || userData?.photoURL || null
   );
 
   const [error, setError] = useState('');
@@ -110,20 +111,16 @@ export function ProfileSetupModal({ userData, language = 'en', isDark = true, on
     const file = e.target.files?.[0];
     if (file) {
       const reader = new FileReader();
-      reader.onloadend = () => {
+      reader.onloadend = async () => {
         const base64 = reader.result as string;
-        setProfileImage(base64);
-        try {
-          localStorage.setItem('user_profile_avatar', base64);
-        } catch (err) {
-          console.warn('Storage limit reached for avatar');
-        }
+        const compressed = await compressAvatarDataUrl(base64, 220000);
+        setProfileImage(compressed || base64);
       };
       reader.readAsDataURL(file);
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!firstName.trim()) {
       setError(translateTerm(language, 'First name is required'));
@@ -148,6 +145,10 @@ export function ProfileSetupModal({ userData, language = 'en', isDark = true, on
         ? `${cleanFirst} ${cleanLast}`
         : cleanFirst;
 
+      const compressedAvatar = profileImage
+        ? await compressAvatarDataUrl(profileImage, 220000)
+        : undefined;
+
       const updates: any = {
         firstName: cleanFirst,
         lastName: cleanLast,
@@ -158,13 +159,12 @@ export function ProfileSetupModal({ userData, language = 'en', isDark = true, on
         weight: weight.trim() || undefined,
         weightUnit,
         gender,
-        avatarUrl: profileImage || undefined,
+        avatarUrl: compressedAvatar || undefined,
         isProfileCreated: true,
         updatedAt: new Date().toISOString()
       };
 
-      localStorage.setItem('taskmaster_profile_completed', 'true');
-      onComplete(updates);
+      await Promise.resolve(onComplete(updates));
     } catch (err: any) {
       setError(err?.message || translateTerm(language, 'Failed to save profile details'));
       setLoading(false);
@@ -181,20 +181,11 @@ export function ProfileSetupModal({ userData, language = 'en', isDark = true, on
         
         {/* Header */}
         <div className="text-center mb-6">
-          <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold uppercase tracking-wider mb-2 ${
-            isDark ? 'bg-blue-500/10 border-blue-500/20 text-blue-400' : 'bg-blue-50 border-blue-200 text-blue-600'
-          }`}>
-            <Sparkles className="w-3.5 h-3.5" />
-            {translateTerm(language, 'Welcome to TaskMaster')}
-          </div>
           <h2 className={`text-2xl font-bold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
             {translateTerm(language, 'Create Your Profile')}
           </h2>
           <p className={`text-xs sm:text-sm mt-1 max-w-xs sm:max-w-sm mx-auto ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
             {translateTerm(language, 'Set up your details to get started with tracking habits and workouts.')}
-          </p>
-          <p className={`text-[11px] mt-1 max-w-xs sm:max-w-sm mx-auto ${isDark ? 'text-blue-300/80' : 'text-blue-600/80'}`}>
-            Next: we will show you how to add tasks, reminders, workouts &amp; use every feature.
           </p>
         </div>
 
@@ -237,6 +228,16 @@ export function ProfileSetupModal({ userData, language = 'en', isDark = true, on
                 className="hidden"
               />
             </div>
+            {usernameValue && (
+              <p
+                aria-label="Username (read-only)"
+                className={`text-sm font-semibold tracking-wide mb-1 ${
+                  isDark ? 'text-blue-300' : 'text-blue-600'
+                }`}
+              >
+                @{usernameValue}
+              </p>
+            )}
             <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
               {translateTerm(language, 'Profile Photo (Optional) • Tap camera to upload')}
             </p>

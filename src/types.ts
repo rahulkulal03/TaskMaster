@@ -75,3 +75,65 @@ export interface BodyMeasurementEntry {
   createdAt?: string;
 }
 
+export type DashboardSection = 'goals' | 'activity' | 'achievements';
+
+export type GoalCategory =
+  | 'Fitness'
+  | 'Education'
+  | 'Career'
+  | 'Personal Development'
+  | 'Health'
+  | 'Other';
+
+export type GoalPriority = 'Low' | 'Medium' | 'High';
+
+export interface GoalItem {
+  id: string;
+  uid: string;
+  title: string;
+  description: string;
+  category: GoalCategory;
+  targetDate: string; // YYYY-MM-DD
+  priority: GoalPriority;
+  progress: number; // 0..100
+  completed: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AchievementRecord {
+  id: string;
+  uid: string;
+  achievementType: 'milestone' | 'rank';
+  title: string;
+  description: string;
+  unlocked: boolean;
+  unlockedAt: string | null;
+  createdAt: string;
+}
+
+export interface MilestoneDefinition {
+  id: string;
+  titleKey: string;
+  descKey: string;
+  icon: 'check' | 'flame' | 'zap' | 'award' | 'dumbbell' | 'trophy' | 'star' | 'sparkles';
+  accentColor: string;
+  glowRgba: string;
+  targetCount: number;
+}
+
+export interface ActivityLogItem {
+  id: string;
+  uid: string;
+  activityType: string;
+  description: string;
+  date: string; // YYYY-MM-DD
+  metadata?: Record<string, string | number | boolean>;
+  createdAt: string;
+}
+
+export interface ToastMessage {
+  id: string;
+  type: 'success' | 'error' | 'info';
+  message: string;
+}

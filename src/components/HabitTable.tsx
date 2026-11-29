@@ -567,8 +567,8 @@ export function HabitTable({
               </button>
             </div>
             <p className={`text-xs leading-relaxed ${isDark ? 'text-neutral-300' : 'text-neutral-600'}`}>
-              Daily tasks stay stored permanently unless you delete them. Deleting{' '}
-              <span className="font-bold">{pendingDeleteTask.title}</span> will remove the task and its completion history.
+              Daily tasks stay stored in your cloud account unless you delete them. Deleting{' '}
+              <span className="font-bold">{pendingDeleteTask.title}</span> removes it from your active list while preserving your past completion history and streaks.
             </p>
             <div className="flex items-center justify-end gap-2 mt-5">
               <button

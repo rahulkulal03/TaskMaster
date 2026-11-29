@@ -170,6 +170,11 @@ export function ExerciseLibrary({ onSelect, onClose, isDark, initialCategory = '
                       {ex.subPart}
                     </span>
                   )}
+                  {ex.videoUrl && (
+                    <span className="text-[10px] font-bold tracking-wider text-emerald-300 bg-emerald-950/80 backdrop-blur-md px-2 py-0.5 rounded-md border border-emerald-500/40 shadow-sm">
+                      VIDEO
+                    </span>
+                  )}
                 </div>
 
                 {/* Preview Button */}
@@ -274,6 +279,16 @@ export function ExerciseLibrary({ onSelect, onClose, isDark, initialCategory = '
                   <div className="w-40 h-40 rounded-3xl bg-blue-500/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
                     <YogaIcon className="w-24 h-24" />
                   </div>
+                ) : previewExercise.videoUrl ? (
+                  <video
+                    src={previewExercise.videoUrl}
+                    poster={previewExercise.image}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    className="w-full h-full object-contain"
+                  />
                 ) : previewExercise.image ? (
                   <img
                     src={previewExercise.image}

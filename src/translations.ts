@@ -2427,12 +2427,15 @@ export const translations: Record<string, Record<string, string>> = {
 };
 
 import { setTranslationsData, translateTerm } from "./data/termsTranslation";
+import { DASHBOARD_TRANSLATIONS } from "./data/dashboardTranslations";
 
 setTranslationsData(translations);
 
 export const t = (lang: string, key: string): string => {
   if (key === 'TaskMaster') return 'TaskMaster';
   if (translations[lang]?.[key]) return translations[lang][key];
+  if (DASHBOARD_TRANSLATIONS[lang]?.[key]) return DASHBOARD_TRANSLATIONS[lang][key];
+  if (DASHBOARD_TRANSLATIONS.en?.[key]) return DASHBOARD_TRANSLATIONS.en[key];
   return translateTerm(lang, key);
 };
 

@@ -110,6 +110,8 @@ interface BodyMeasurementsModalProps {
   language?: string;
   isDark?: boolean;
   initialHighlightPart?: string;
+  entries?: BodyMeasurementEntry[];
+  onSaveEntry?: (entry: BodyMeasurementEntry) => Promise<void> | void;
 }
 
 export function BodyMeasurementsModal({
@@ -117,14 +119,18 @@ export function BodyMeasurementsModal({
   onClose,
   language = 'en',
   isDark = true,
-  initialHighlightPart
+  initialHighlightPart,
+  entries,
+  onSaveEntry,
 }: BodyMeasurementsModalProps) {
+  const isCloudControlled = entries !== undefined;
   const [activeTab, setActiveTab] = useState<'log' | 'history'>('log');
   const [unit, setUnit] = useState<'in' | 'cm'>('in');
   const [selectedDate, setSelectedDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [measurements, setMeasurements] = useState<Record<string, string>>({});
   const [historyList, setHistoryList] = useState<BodyMeasurementEntry[]>([]);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('All');
   const [highlightedPartId, setHighlightedPartId] = useState<string | null>(null);
 
@@ -133,8 +139,13 @@ export function BodyMeasurementsModal({
   const [editValue, setEditValue] = useState<string>('');
   const [editDate, setEditDate] = useState<string>(selectedDate);
 
-  // Load measurements from localStorage (or seed with initial demo history matching screenshot)
+  // Sync from Firestore cloud entries when controlled, or fallback to localStorage if standalone
   useEffect(() => {
+    setValidationError(null);
+    if (isCloudControlled) {
+      setHistoryList([...(entries || [])].sort((a, b) => b.date.localeCompare(a.date)));
+      return;
+    }
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
@@ -150,7 +161,7 @@ export function BodyMeasurementsModal({
       console.error('Failed to load body measurements', e);
       setHistoryList(INITIAL_DEMO_HISTORY);
     }
-  }, [isOpen]);
+  }, [isOpen, isCloudControlled, entries]);
 
   // When selectedDate or history changes, populate the form for that date if already logged
   useEffect(() => {
@@ -252,9 +263,10 @@ export function BodyMeasurementsModal({
     });
 
     if (Object.keys(numericMeasurements).length === 0) {
-      alert(translateTerm(language, 'Please enter at least one body part size.'));
+      setValidationError(translateTerm(language, 'Please enter at least one body part size.'));
       return;
     }
+    setValidationError(null);
 
     // Existing entry on selectedDate (if any)
     const existingEntry = historyList.find(e => e.date === selectedDate);
@@ -295,7 +307,7 @@ export function BodyMeasurementsModal({
     });
 
     const newEntry: BodyMeasurementEntry = {
-      id: existingEntry ? existingEntry.id : `meas_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+      id: existingEntry ? existingEntry.id : `meas_${selectedDate}`,
       date: selectedDate,
       unit,
       measurements: numericMeasurements,
@@ -307,10 +319,18 @@ export function BodyMeasurementsModal({
     const updatedList = [newEntry, ...filtered].sort((a, b) => b.date.localeCompare(a.date));
 
     setHistoryList(updatedList);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
+    if (!isCloudControlled) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
+    }
+    if (onSaveEntry) {
+      void onSaveEntry(newEntry);
+    }
 
     setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2200);
+    setTimeout(() => {
+      setSavedSuccess(false);
+      onClose();
+    }, 450);
   };
 
   // Switch to log tab and focus on this body part for editing
@@ -396,9 +416,10 @@ export function BodyMeasurementsModal({
     if (!editingPart) return;
     const parsed = parseFloat(editValue);
     if (isNaN(parsed) || parsed <= 0) {
-      alert(translateTerm(language, 'Please enter a valid size greater than 0.'));
+      setValidationError(translateTerm(language, 'Please enter a valid size greater than 0.'));
       return;
     }
+    setValidationError(null);
 
     const numericVal = Math.round(parsed * 100) / 100;
 
@@ -433,7 +454,7 @@ export function BodyMeasurementsModal({
     }
 
     const updatedEntry: BodyMeasurementEntry = {
-      id: existingEntry ? existingEntry.id : `meas_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+      id: existingEntry ? existingEntry.id : `meas_${editDate}`,
       date: editDate,
       unit,
       measurements: updatedMeasurements,
@@ -445,7 +466,12 @@ export function BodyMeasurementsModal({
     const nextList = [updatedEntry, ...remaining].sort((a, b) => b.date.localeCompare(a.date));
 
     setHistoryList(nextList);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextList));
+    if (!isCloudControlled) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextList));
+    }
+    if (onSaveEntry) {
+      void onSaveEntry(updatedEntry);
+    }
 
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 2200);
@@ -693,6 +719,11 @@ export function BodyMeasurementsModal({
 
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 space-y-4">
+          {validationError && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-400 px-3.5 py-2 text-xs font-semibold">
+              {validationError}
+            </div>
+          )}
           {activeTab === 'log' ? (
             <>
               {/* Region Filter Bar & Copy Previous helper */}
@@ -838,6 +869,18 @@ export function BodyMeasurementsModal({
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Bottom Save Action Button */}
+              <div className="pt-3 pb-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-blue-600/30 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Check className="w-4 h-4 stroke-[2.5]" />
+                  <span>{translateTerm(language, 'Save Measurements') || 'Save Measurements'}</span>
+                </button>
               </div>
             </>
           ) : (

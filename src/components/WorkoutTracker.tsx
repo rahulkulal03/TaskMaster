@@ -5,7 +5,8 @@ import {
   EXERCISE_DB, 
   Exercise
 } from "../data/exercises";
-import { Workout, WorkoutExercise } from '../types';
+import { BodyMeasurementEntry, Workout, WorkoutExercise } from '../types';
+import { createDocId } from '../services/firestore/common';
 import { 
   Trash2, 
   Dumbbell, 
@@ -26,7 +27,7 @@ import {
   Info,
   Lightbulb,
   LayoutGrid,
-  Ruler
+  Play
 } from 'lucide-react';
 import { YogaIcon } from './icons/YogaIcon';
 import { BodyMeasurementsModal } from './BodyMeasurementsModal';
@@ -43,6 +44,26 @@ interface WorkoutTrackerProps {
   onPrevMonth?: () => void;
   onNextMonth?: () => void;
   onToday?: () => void;
+  bodyMeasurements?: BodyMeasurementEntry[];
+  onSaveBodyMeasurement?: (entry: BodyMeasurementEntry) => Promise<void> | void;
+  onLogExercise?: (
+    date: string,
+    exercise: WorkoutExercise,
+    exerciseSourceId: string,
+    isUpdate: boolean
+  ) => Promise<void> | void;
+  onToggleExercise?: (
+    date: string,
+    workoutId: string,
+    completed: boolean,
+    exerciseName: string
+  ) => Promise<void> | void;
+  onDeleteExercise?: (
+    date: string,
+    workoutId: string,
+    exerciseName: string
+  ) => Promise<void> | void;
+  onClearDayWorkout?: (date: string, workoutIds: string[]) => Promise<void> | void;
 }
 
 export function WorkoutTracker({ 
@@ -53,7 +74,13 @@ export function WorkoutTracker({
   currentMonth,
   onPrevMonth,
   onNextMonth,
-  onToday
+  onToday,
+  bodyMeasurements,
+  onSaveBodyMeasurement,
+  onLogExercise,
+  onToggleExercise,
+  onDeleteExercise,
+  onClearDayWorkout,
 }: WorkoutTrackerProps) {
   const [localMonth, setLocalMonth] = useState(new Date());
   const activeMonth = currentMonth || localMonth;
@@ -107,12 +134,16 @@ export function WorkoutTracker({
 
   const handleClearTodayWorkout = () => {
     if (!todayWorkout) return;
+    const removedIds = todayWorkout.exercises.map(e => e.id);
     setWorkouts(prev => prev.map(w => {
       if (w.id === todayWorkout.id) {
         return { ...w, exercises: [] };
       }
       return w;
     }));
+    if (onClearDayWorkout && removedIds.length > 0) {
+      void onClearDayWorkout(todayWorkout.date, removedIds);
+    }
   };
 
   const getExerciseInstructions = (exercise: Exercise, lang: string): { steps: string[]; tips: string[] } => {
@@ -210,14 +241,23 @@ export function WorkoutTracker({
     );
 
     let updatedExercises: WorkoutExercise[];
-    if (existingIndex >= 0) {
+    let loggedExercise: WorkoutExercise;
+    const isUpdate = existingIndex >= 0;
+
+    if (isUpdate) {
       // Update existing entry without creating duplicate
+      loggedExercise = {
+        ...targetWorkout.exercises[existingIndex],
+        sets,
+        reps,
+        weight,
+      };
       updatedExercises = targetWorkout.exercises.map((e, idx) =>
-        idx === existingIndex ? { ...e, sets, reps, weight } : e
+        idx === existingIndex ? loggedExercise : e
       );
     } else {
-      const newExercise: WorkoutExercise = {
-        id: Date.now().toString(),
+      loggedExercise = {
+        id: createDocId('wrk'),
         name: exercise.name,
         category: exercise.category,
         image: exercise.image || undefined,
@@ -227,7 +267,7 @@ export function WorkoutTracker({
         weight,
         completed: false
       };
-      updatedExercises = [...targetWorkout.exercises, newExercise];
+      updatedExercises = [...targetWorkout.exercises, loggedExercise];
     }
 
     const exists = workouts.some(w => w.id === targetWorkout.id);
@@ -246,23 +286,37 @@ export function WorkoutTracker({
 
     setWorkouts(updatedWorkouts);
     setActiveExerciseToLog(null);
+    if (onLogExercise) {
+      void onLogExercise(targetWorkout.date, loggedExercise, exercise.id, isUpdate);
+    }
   };
 
   const handleToggleExercise = (workoutId: string, exerciseId: string) => {
+    const targetWorkout = workouts.find(w => w.id === workoutId);
+    const targetEx = targetWorkout?.exercises.find(e => e.id === exerciseId);
+    const nextCompleted = targetEx ? !targetEx.completed : true;
+
     setWorkouts(workouts.map(w => {
       if (w.id === workoutId) {
         return {
           ...w,
           exercises: w.exercises.map(e => 
-            e.id === exerciseId ? { ...e, completed: !e.completed } : e
+            e.id === exerciseId ? { ...e, completed: nextCompleted } : e
           )
         };
       }
       return w;
     }));
+
+    if (onToggleExercise && targetWorkout && targetEx) {
+      void onToggleExercise(targetWorkout.date, exerciseId, nextCompleted, targetEx.name);
+    }
   };
 
   const handleDeleteExercise = (workoutId: string, exerciseId: string) => {
+    const targetWorkout = workouts.find(w => w.id === workoutId);
+    const targetEx = targetWorkout?.exercises.find(e => e.id === exerciseId);
+
     setWorkouts(workouts.map(w => {
       if (w.id === workoutId) {
         return {
@@ -272,6 +326,10 @@ export function WorkoutTracker({
       }
       return w;
     }));
+
+    if (onDeleteExercise && targetWorkout && targetEx) {
+      void onDeleteExercise(targetWorkout.date, exerciseId, targetEx.name);
+    }
   };
 
   // Get exercises for current category & subpart
@@ -335,7 +393,20 @@ export function WorkoutTracker({
             </button>
           ) : (
             <div className="flex items-center justify-center shrink-0">
-              <LayoutGrid className={`w-5 h-5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} />
+              <button
+                type="button"
+                onClick={() => {
+                  setMeasurementHighlightPart(undefined);
+                  setShowMeasurementModal(true);
+                }}
+                title={translateTerm(language, 'Body Part Sizes') || 'Add Body Part Sizes'}
+                aria-label={translateTerm(language, 'Body Part Sizes') || 'Add Body Part Sizes'}
+                className={`p-1 -ml-1 rounded-full active:scale-95 transition-all flex items-center justify-center cursor-pointer ${
+                  isDark ? 'hover:bg-blue-500/15 text-blue-400 hover:text-blue-300' : 'hover:bg-blue-50 text-blue-600 hover:text-blue-700'
+                }`}
+              >
+                <LayoutGrid className="w-5 h-5" />
+              </button>
             </div>
           )}
 
@@ -531,24 +602,6 @@ export function WorkoutTracker({
                     {translateTerm(language, selectedCategory.description)}
                   </p>
 
-                  <div className="mt-2.5 flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMeasurementHighlightPart(selectedCategory.name);
-                        setShowMeasurementModal(true);
-                      }}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer shadow-sm active:scale-95 ${
-                        isDark
-                          ? 'bg-blue-500/15 hover:bg-blue-500/25 border-blue-500/35 text-blue-300 hover:text-white'
-                          : 'bg-blue-50 hover:bg-blue-100 border-blue-200 text-blue-700 hover:text-blue-800'
-                      }`}
-                      title={`${translateTerm(language, 'Record Size for')} ${translateTerm(language, selectedCategory.name)}`}
-                    >
-                      <Ruler className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} />
-                      <span>{translateTerm(language, 'Quick Size')}</span>
-                    </button>
-                  </div>
                 </div>
 
                 {/* 3D Anatomical Figure Showcase Image OR Yoga Vector Icon in Header */}
@@ -701,11 +754,15 @@ export function WorkoutTracker({
                             <Activity className="w-14 h-14 sm:w-16 sm:h-16 text-blue-400" />
                           )}
 
-                          {exercise.gifUrl && (
+                          {exercise.videoUrl ? (
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-emerald-600/90 border border-emerald-400/30 text-[9px] font-black text-white uppercase tracking-wider backdrop-blur-sm pointer-events-none shadow-sm flex items-center gap-1">
+                              <Play className="w-2.5 h-2.5 fill-current" /> VIDEO
+                            </span>
+                          ) : exercise.gifUrl ? (
                             <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-blue-600/90 border border-blue-400/30 text-[9px] font-black text-white uppercase tracking-wider backdrop-blur-sm pointer-events-none shadow-sm">
                               GIF
                             </span>
-                          )}
+                          ) : null}
                         </button>
                         <div className="flex-1 min-w-0">
                           {/* Upper Side: Targeted Muscle on left, 'How To' icon opposite on top-right */}
@@ -1203,7 +1260,17 @@ export function WorkoutTracker({
                 <div className={`w-full h-64 sm:h-80 md:h-96 relative flex items-center justify-center overflow-hidden rounded-2xl p-2 ${
                   isDark ? 'bg-[#070C16]' : 'bg-white'
                 }`}>
-                  {infoModalExercise.gifUrl || infoModalExercise.image ? (
+                  {infoModalExercise.videoUrl ? (
+                    <video
+                      src={infoModalExercise.videoUrl}
+                      poster={infoModalExercise.image}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      className="w-full h-full object-contain drop-shadow-lg rounded-xl"
+                    />
+                  ) : infoModalExercise.gifUrl || infoModalExercise.image ? (
                     <img
                       src={infoModalExercise.gifUrl || infoModalExercise.image}
                       alt={`${translateTerm(language, infoModalExercise.name)} demonstration animation`}
@@ -1217,7 +1284,7 @@ export function WorkoutTracker({
                 <div className={`w-full pt-2 px-1 flex items-center justify-between text-[11px] ${isDark ? 'text-blue-300' : 'text-slate-600'}`}>
                   <span className={`flex items-center gap-1.5 font-bold ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>
                     <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
-                    {translateTerm(language, 'Live Form Demonstration')}
+                    {infoModalExercise.videoUrl ? `${translateTerm(language, 'Live Form Demonstration')} (HD Video)` : translateTerm(language, 'Live Form Demonstration')}
                   </span>
                   <span className={isDark ? 'text-blue-300/70' : 'text-slate-500'}>{translateTerm(language, 'Continuous Loop')}</span>
                 </div>
@@ -1346,6 +1413,8 @@ export function WorkoutTracker({
         language={language}
         isDark={isDark}
         initialHighlightPart={measurementHighlightPart}
+        entries={bodyMeasurements}
+        onSaveEntry={onSaveBodyMeasurement}
       />
     </div>
   );

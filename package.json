@@ -13,6 +13,7 @@
   "dependencies": {
     "@capacitor/core": "^8.6.2",
     "@capacitor/local-notifications": "^8.3.1",
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@supabase/supabase-js": "^2.119.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/canvas-confetti": "^1.9.0",
@@ -24,7 +25,9 @@
     "@vitejs/plugin-react": "^6.3.0",
     "canvas-confetti": "^1.9.4",
     "date-fns": "^4.4.0",
+    "eslint": "^10.16.0",
     "express": "^5.3.0",
+    "firebase": "^13.4.0",
     "lucide-react": "^1.74.0",
     "motion": "^14.14.0",
     "react": "^19.3.1",
@@ -33,7 +36,8 @@
     "three": "^0.187.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8"
+    "vite": "^8.3.8",
+    "vite-plugin-pwa": "^2.0.0"
   },
   "devDependencies": {}
 }

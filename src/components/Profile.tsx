@@ -17,15 +17,15 @@ import {
   Play,
   Calendar,
   ChevronLeft,
-  Pencil,
   LogOut
 } from 'lucide-react';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, addMonths, subMonths, isSameMonth } from 'date-fns';
 import { ALARM_SOUNDS, APP_THEMES, LANGUAGES, BADGE_ANIMATION_STYLES, BadgeAnimationStyleId } from '../constants';
 import { playAlarmSound, saveCustomRingtone, deleteCustomRingtone } from '../utils/audio';
 import { Task, Completions, BreakSettings } from '../types';
-import { RANK_TIERS, RankTier, calculateRankingState, getStoredBreakSettings, sanitizeBreakDates, MAX_MONTHLY_BREAK_DAYS } from '../utils/ranking';
+import { RANK_TIERS, RankTier, PersistedRankingStats, calculateRankingState, sanitizeBreakDates, MAX_MONTHLY_BREAK_DAYS } from '../utils/ranking';
 import { AnimatedBadge } from './AnimatedBadge';
+import { compressAvatarDataUrl } from '../services/firestore/common';
 
 import { translateTerm } from '../translations';
 import { capitalizeNameInput, formatPersonName } from '../utils/name';
@@ -40,6 +40,7 @@ interface ProfileProps {
   setIsDark?: (dark: boolean) => void;
   tasks?: Task[];
   completions?: Completions;
+  rankingStats?: PersistedRankingStats | null;
   breakSettings?: BreakSettings;
   onUpdateBreakSettings?: (next: BreakSettings) => void;
   badgeAnimationStyle?: BadgeAnimationStyleId;
@@ -60,6 +61,7 @@ export function Profile({
   setIsDark,
   tasks,
   completions,
+  rankingStats,
   breakSettings,
   onUpdateBreakSettings,
   badgeAnimationStyle,
@@ -79,9 +81,7 @@ export function Profile({
   const [weight, setWeight] = useState(userData?.weight || '');
   const [weightUnit, setWeightUnit] = useState<'kg' | 'lbs'>(userData?.weightUnit || 'kg');
   const [gender, setGender] = useState(userData?.gender || '');
-  const [avatarUrl, setAvatarUrl] = useState<string>(() => {
-    return localStorage.getItem('user_profile_avatar') || userData?.avatarUrl || '';
-  });
+  const [avatarUrl, setAvatarUrl] = useState<string>(userData?.avatarUrl || '');
 
   // Preferences
   const [selectedLanguage, setSelectedLanguage] = useState(language || 'en');
@@ -95,9 +95,9 @@ export function Profile({
   });
 
   // Custom audio state
-  const [customSoundName, setCustomSoundName] = useState<string | null>(() => {
-    return localStorage.getItem('custom_ringtone_name') || null;
-  });
+  const [customSoundName, setCustomSoundName] = useState<string | null>(
+    userData?.customRingtoneName ?? null
+  );
   const customAudioInputRef = useRef<HTMLInputElement | null>(null);
 
   const [showEditModal, setShowEditModal] = useState(false);
@@ -112,10 +112,7 @@ export function Profile({
   const [selectedBadgeTier, setSelectedBadgeTier] = useState<RankTier | null>(null);
   const [showRankInfo, setShowRankInfo] = useState(false);
   const [detailBadgeTier, setDetailBadgeTier] = useState<RankTier | null>(null);
-  const [localBadgeAnim] = useState<BadgeAnimationStyleId>(() => {
-    const saved = localStorage.getItem('habit_badge_animation') as BadgeAnimationStyleId | null;
-    return saved && BADGE_ANIMATION_STYLES.some(s => s.id === saved) ? saved : 'cinematic_particle_reveal';
-  });
+  const [localBadgeAnim] = useState<BadgeAnimationStyleId>('cinematic_particle_reveal');
 
   // Edit form state
   const [editFirstName, setEditFirstName] = useState(firstName);
@@ -139,16 +136,20 @@ export function Profile({
   useEffect(() => {
     if (userData) {
       if (userData.displayName) setDisplayName(formatPersonName(userData.displayName));
-      if (userData.firstName) setFirstName(formatPersonName(userData.firstName));
-      if (userData.lastName !== undefined) setLastName(formatPersonName(userData.lastName));
-      if (userData.dob) setDob(userData.dob);
-      if (userData.height !== undefined) setHeight(userData.height);
+      if (userData.firstName !== undefined) setFirstName(formatPersonName(userData.firstName || ''));
+      if (userData.lastName !== undefined) setLastName(formatPersonName(userData.lastName || ''));
+      setDob(userData.dob || '');
+      setHeight(userData.height || '');
       if (userData.heightUnit) setHeightUnit(userData.heightUnit);
-      if (userData.weight !== undefined) setWeight(userData.weight);
+      setWeight(userData.weight || '');
       if (userData.weightUnit) setWeightUnit(userData.weightUnit);
-      if (userData.gender !== undefined) setGender(userData.gender);
+      setGender(userData.gender || '');
       if (userData.alarmSound) setSelectedAlarm(userData.alarmSound);
-      if (userData.avatarUrl) setAvatarUrl(userData.avatarUrl);
+      setAvatarUrl(userData.avatarUrl || '');
+      setCustomSoundName(userData.customRingtoneName ?? null);
+    } else {
+      setAvatarUrl('');
+      setCustomSoundName(null);
     }
   }, [userData]);
 
@@ -168,18 +169,20 @@ export function Profile({
     };
   }, []);
 
-  // Handle avatar photo upload
+  // Handle avatar photo upload (compressed for Firestore profile document)
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const base64 = event.target?.result as string;
-      setAvatarUrl(base64);
-      localStorage.setItem('user_profile_avatar', base64);
+      if (!base64) return;
+      const compressed = await compressAvatarDataUrl(base64, 220000);
+      const finalUrl = compressed || base64;
+      setAvatarUrl(finalUrl);
       if (onUpdateProfile) {
-        onUpdateProfile({ avatarUrl: base64 });
+        onUpdateProfile({ avatarUrl: finalUrl });
       }
     };
     reader.readAsDataURL(file);
@@ -232,7 +235,7 @@ export function Profile({
         setCustomSoundName(file.name);
         setSelectedAlarm('custom');
         if (onUpdateProfile) {
-          onUpdateProfile({ alarmSound: 'custom' });
+          onUpdateProfile({ alarmSound: 'custom', customRingtoneName: file.name });
         }
       }
     };
@@ -252,8 +255,10 @@ export function Profile({
     if (selectedAlarm === 'custom') {
       setSelectedAlarm('alarm_1');
       if (onUpdateProfile) {
-        onUpdateProfile({ alarmSound: 'alarm_1' });
+        onUpdateProfile({ alarmSound: 'alarm_1', customRingtoneName: null });
       }
+    } else if (onUpdateProfile) {
+      onUpdateProfile({ customRingtoneName: null });
     }
   };
 
@@ -371,35 +376,28 @@ export function Profile({
   // Active badge popup animation
   const currentBadgeAnimId = badgeAnimationStyle || localBadgeAnim;
 
-  // Ranking calculation based on daily task completions
-  const effectiveTasks = useMemo<Task[]>(() => {
-    if (tasks) return tasks;
-    try {
-      const saved = localStorage.getItem('habit_tasks');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  }, [tasks]);
+  // Ranking calculation based on daily task completions and Firestore stats
+  const effectiveTasks = useMemo<Task[]>(() => tasks ?? [], [tasks]);
 
-  const effectiveCompletions = useMemo<Completions>(() => {
-    if (completions) return completions;
-    try {
-      const saved = localStorage.getItem('habit_completions');
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  }, [completions]);
+  const effectiveCompletions = useMemo<Completions>(() => completions ?? {}, [completions]);
 
-  const activeBreakSettings = breakSettings ?? getStoredBreakSettings();
+  const activeBreakSettings: BreakSettings = breakSettings ?? {
+    sundayBreakEnabled: false,
+    breakDates: [],
+  };
   const todayDateStr = format(new Date(), 'yyyy-MM-dd');
   const currentMonthKey = todayDateStr.slice(0, 7);
   const currentMonthBreakCount = activeBreakSettings.breakDates.filter(d => d.startsWith(currentMonthKey)).length;
 
   const ranking = useMemo(
-    () => calculateRankingState(effectiveTasks, effectiveCompletions, undefined, activeBreakSettings),
-    [effectiveTasks, effectiveCompletions, activeBreakSettings]
+    () =>
+      calculateRankingState(
+        effectiveTasks,
+        effectiveCompletions,
+        rankingStats ?? undefined,
+        activeBreakSettings
+      ),
+    [effectiveTasks, effectiveCompletions, rankingStats, activeBreakSettings]
   );
 
   const displayTier = ranking.currentRank || RANK_TIERS[0];
@@ -484,52 +482,6 @@ export function Profile({
           </p>
         )}
 
-        {/* Date of Birth */}
-        {dob && (
-          <p className={`text-xs font-medium tracking-wide mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-            {translateTerm(selectedLanguage, 'DOB')}: {dob}
-          </p>
-        )}
-
-        {/* Stats Pills (Height, Weight) & Edit Icon */}
-        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 mt-2 max-w-xs mx-auto">
-          {height && (
-            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
-              isDark ? 'bg-blue-500/15 border-blue-500/30 text-blue-300' : 'bg-blue-50 border-blue-200 text-blue-700'
-            }`}>
-              📏 {height} {heightUnit}
-            </span>
-          )}
-          {weight && (
-            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
-              isDark ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-            }`}>
-              ⚖️ {weight} {weightUnit}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setEditFirstName(formatPersonName(firstName));
-              setEditLastName(formatPersonName(lastName));
-              setEditDob(dob);
-              setEditHeight(height);
-              setEditHeightUnit(heightUnit);
-              setEditWeight(weight);
-              setEditWeightUnit(weightUnit);
-              setEditGender(gender);
-              setEditError('');
-              setShowEditModal(true);
-            }}
-            title={translateTerm(selectedLanguage, 'Edit Profile')}
-            aria-label={translateTerm(selectedLanguage, 'Edit Profile')}
-            className={`px-2.5 py-1 rounded-full text-[11px] font-medium border inline-flex items-center justify-center cursor-pointer transition-all hover:scale-105 active:scale-95 ${
-              isDark ? 'bg-indigo-500/15 border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/25' : 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100'
-            }`}
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
-        </div>
       </div>
 
 
@@ -1059,6 +1011,27 @@ export function Profile({
             )}
 
             <form onSubmit={handleSaveEdit} className="space-y-4">
+              {/* Username (Read-only) */}
+              <div>
+                <label className={`text-[11px] font-bold uppercase tracking-wider block mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  {translateTerm(selectedLanguage, 'Username') || 'Username'}
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    readOnly
+                    disabled
+                    aria-readonly="true"
+                    value={authUser?.username || userData?.username || ''}
+                    className={`w-full border rounded-xl px-3.5 pr-9 py-2.5 text-sm outline-none cursor-not-allowed select-text ${
+                      isDark
+                        ? 'bg-[#0B1120]/60 border-slate-800 text-slate-300'
+                        : 'bg-slate-100 border-slate-200 text-slate-600'
+                    }`}
+                  />
+                  <Lock className={`w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none ${isDark ? 'text-slate-500' : 'text-slate-400'}`} />
+                </div>
+              </div>
 
               {/* First & Last Name */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

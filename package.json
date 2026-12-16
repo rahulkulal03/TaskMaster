@@ -13,7 +13,6 @@
   "dependencies": {
     "@capacitor/core": "^8.6.2",
     "@capacitor/local-notifications": "^8.3.1",
-    "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@supabase/supabase-js": "^2.119.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/canvas-confetti": "^1.9.0",
@@ -39,5 +38,7 @@
     "vite": "^8.3.8",
     "vite-plugin-pwa": "^2.0.0"
   },
-  "devDependencies": {}
+  "devDependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2"
+  }
 }

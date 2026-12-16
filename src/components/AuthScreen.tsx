@@ -19,13 +19,8 @@ import {
   updateProfile,
   User as FirebaseUser,
 } from 'firebase/auth';
-import { t } from '../translations';
 import { auth } from '../firebase';
-import {
-  createRegisteredUserDocument,
-  isUsernameAvailableInFirestore,
-  resolveUsernameForLogin,
-} from '../services/firestore/userService';
+import { t } from '../translations';
 
 export interface AuthUser {
   id: string;
@@ -46,37 +41,80 @@ interface AuthScreenProps {
 const MIN_USERNAME_LEN = 3;
 const MAX_USERNAME_LEN = 24;
 const USERNAME_REGEX = /^[a-zA-Z0-9_]+$/;
+const USERNAME_EMAIL_MAP_KEY = 'taskmaster_email_by_username';
 
-function suggestUsername(name?: string | null, email?: string | null): string {
-  const base = (name || email?.split('@')[0] || 'user')
-    .toLowerCase()
-    .replace(/[^a-z0-9_]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 18);
-  return base.length >= 3 ? base : `${base || 'user'}_tm`;
+function readUsernameEmailMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(USERNAME_EMAIL_MAP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
 }
 
-function formatFirebaseAuthError(err: any): string {
-  const code = err?.code || '';
+function saveUsernameEmailMapping(username: string, email: string): void {
+  const cleanUser = username.trim().replace(/^@+/, '').toLowerCase();
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanUser || !cleanEmail) return;
+  try {
+    const map = readUsernameEmailMap();
+    map[cleanUser] = cleanEmail;
+    localStorage.setItem(USERNAME_EMAIL_MAP_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function deriveUsername(fbUser: FirebaseUser, preferred?: string): string {
+  const candidate = (preferred || fbUser.displayName || '')
+    .trim()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-zA-Z0-9_]/g, '');
+  if (candidate.length >= MIN_USERNAME_LEN) {
+    return candidate.slice(0, MAX_USERNAME_LEN);
+  }
+  const emailPrefix = (fbUser.email || '')
+    .split('@')[0]
+    .replace(/[^a-zA-Z0-9_]/g, '');
+  if (emailPrefix.length >= MIN_USERNAME_LEN) {
+    return emailPrefix.slice(0, MAX_USERNAME_LEN);
+  }
+  return `user_${fbUser.uid.slice(0, 8)}`;
+}
+
+function mapFirebaseAuthError(err: any): string {
+  const code = String(err?.code || '');
   switch (code) {
-    case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in is not enabled yet in your Firebase Console (Authentication → Sign-in method). Enable Email/Password there to continue.';
-    case 'auth/email-already-in-use':
-      return 'An account with this email already exists. Please sign in instead.';
-    case 'auth/invalid-credential':
-    case 'auth/wrong-password':
-    case 'auth/user-not-found':
-      return 'Invalid email or password. Please check your credentials and try again.';
-    case 'auth/weak-password':
-      return 'Password must be at least 6 characters long.';
     case 'auth/invalid-email':
       return 'Please enter a valid email address.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled. Please contact support.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'Invalid email or password. Please check your credentials and try again.';
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Please sign in instead.';
+    case 'auth/weak-password':
+      return 'Password should be at least 6 characters long.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment and try again.';
-    case 'auth/unauthorized-domain':
-      return 'This domain is not authorized in Firebase Console → Authentication → Settings → Authorized domains.';
     case 'auth/network-request-failed':
-      return 'No internet connection. Connect online once to sign in or create an account — after signing in, you can use TaskMaster offline anytime.';
+      return 'Network error. Check your internet connection and try again.';
+    case 'auth/popup-closed-by-user':
+      return 'Google sign-in popup was closed before completing.';
+    case 'auth/popup-blocked':
+      return 'Popup was blocked by your browser. Allow popups for this site and try again.';
+    case 'auth/cancelled-popup-request':
+      return 'Sign-in request was cancelled. Please try again.';
+    case 'auth/operation-not-allowed':
+      return 'This sign-in method is not enabled yet in Firebase Console Authentication settings.';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `Domain "${host}" is not authorized in Firebase Authentication. Add it under Firebase Console → Authentication → Settings → Authorized domains.`;
+    }
     default:
       return err?.message || 'Authentication failed. Please try again.';
   }
@@ -85,24 +123,19 @@ function formatFirebaseAuthError(err: any): string {
 async function checkUsernameAvailable(
   rawUsername: string
 ): Promise<{ available: boolean; reason?: string }> {
-  const firestoreResult = await isUsernameAvailableInFirestore(rawUsername);
-  if (!firestoreResult.available) {
-    return firestoreResult;
-  }
-
   const trimmed = rawUsername.trim().replace(/^@+/, '');
-  try {
-    const res = await fetch(`/api/auth/check-username?username=${encodeURIComponent(trimmed)}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (!data.available) {
-        return { available: false, reason: data.reason || 'This username is already taken' };
-      }
-    }
-  } catch {
-    // Allow form submission if Express pre-check is transiently unavailable
+  if (!trimmed) {
+    return { available: false, reason: 'Username is required' };
   }
-
+  if (trimmed.length < MIN_USERNAME_LEN) {
+    return { available: false, reason: `At least ${MIN_USERNAME_LEN} characters required` };
+  }
+  if (trimmed.length > MAX_USERNAME_LEN) {
+    return { available: false, reason: `Max ${MAX_USERNAME_LEN} characters allowed` };
+  }
+  if (!USERNAME_REGEX.test(trimmed)) {
+    return { available: false, reason: 'Letters, numbers & underscores only' };
+  }
   return { available: true };
 }
 
@@ -124,8 +157,7 @@ export function AuthScreen({ isDark, language, onAuthenticated }: AuthScreenProp
   const [infoMessage, setInfoMessage] = useState(
     () => sessionStorage.getItem('taskmaster_signup_success_msg') || ''
   );
-  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
-  const [resendingVerification, setResendingVerification] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState<string | null>(null);
 
   const [usernameStatus, setUsernameStatus] = useState<{
     checking: boolean;
@@ -133,7 +165,7 @@ export function AuthScreen({ isDark, language, onAuthenticated }: AuthScreenProp
     reason?: string;
   }>({ checking: false });
 
-  // Live username availability check during Sign Up
+  // Live username format check during Sign Up
   useEffect(() => {
     if (mode !== 'signup') {
       setUsernameStatus({ checking: false });
@@ -173,218 +205,183 @@ export function AuthScreen({ isDark, language, onAuthenticated }: AuthScreenProp
       return;
     }
 
-    let cancelled = false;
-    setUsernameStatus({ checking: true });
-
-    const timer = setTimeout(async () => {
-      const result = await checkUsernameAvailable(trimmed);
-      if (!cancelled) {
-        setUsernameStatus({
-          checking: false,
-          available: result.available,
-          reason: result.reason,
-        });
-      }
-    }, 280);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
+    setUsernameStatus({
+      checking: false,
+      available: true,
+    });
   }, [username, mode]);
 
-  const finishAuthenticatedSession = async (
-    fbUser: FirebaseUser,
-    authProvider: 'password' | 'google'
-  ) => {
-    const token = await fbUser.getIdToken();
-    const firestoreUsername = await resolveUsernameForLogin(fbUser);
-    const resolvedUsername =
-      firestoreUsername ||
-      localStorage.getItem(`taskmaster_username_${fbUser.uid}`) ||
-      fbUser.displayName ||
-      suggestUsername(fbUser.displayName, fbUser.email);
+  const completeLogin = async (fbUser: FirebaseUser, preferredUsername?: string) => {
+    const storedUsername = localStorage.getItem(`taskmaster_username_${fbUser.uid}`) || '';
+    const resolvedUsername = deriveUsername(fbUser, preferredUsername || storedUsername);
+    const hasGoogleProvider = fbUser.providerData.some((p) => p.providerId === 'google.com');
+    const hasPasswordProvider = fbUser.providerData.some((p) => p.providerId === 'password');
+    const authProvider: AuthUser['authProvider'] =
+      hasGoogleProvider && hasPasswordProvider
+        ? 'both'
+        : hasGoogleProvider
+        ? 'google'
+        : 'password';
 
-    localStorage.setItem('taskmaster_has_account_hint', '1');
-    sessionStorage.removeItem('taskmaster_signup_prefill_email');
-    sessionStorage.removeItem('taskmaster_signup_success_msg');
+    const authUser: AuthUser = {
+      id: fbUser.uid,
+      username: resolvedUsername,
+      email: fbUser.email || '',
+      displayName: fbUser.displayName || resolvedUsername,
+      avatarUrl: fbUser.photoURL || undefined,
+      authProvider,
+      createdAt: fbUser.metadata.creationTime
+        ? new Date(fbUser.metadata.creationTime).toISOString()
+        : new Date().toISOString(),
+    };
+
+    let token = `firebase_${fbUser.uid}`;
+    try {
+      token = await fbUser.getIdToken(true);
+    } catch {
+      try {
+        token = await fbUser.getIdToken();
+      } catch {
+        // Fallback if offline
+      }
+    }
+
+    try {
+      localStorage.setItem('taskmaster_last_uid', fbUser.uid);
+      localStorage.setItem(`taskmaster_username_${fbUser.uid}`, resolvedUsername);
+      localStorage.setItem('taskmaster_has_account_hint', '1');
+      if (authUser.email) {
+        saveUsernameEmailMapping(resolvedUsername, authUser.email);
+      }
+      sessionStorage.removeItem('taskmaster_signup_prefill_email');
+      sessionStorage.removeItem('taskmaster_signup_success_msg');
+    } catch {
+      // Ignore storage errors
+    }
 
     if (window.location.pathname !== '/') {
       window.history.replaceState(null, '', '/');
     }
 
-    onAuthenticated(
-      {
-        id: fbUser.uid,
-        username: resolvedUsername,
-        email: fbUser.email || '',
-        displayName: fbUser.displayName || resolvedUsername,
-        avatarUrl: fbUser.photoURL || undefined,
-        authProvider,
-        createdAt: fbUser.metadata?.creationTime || new Date().toISOString(),
-      },
-      token
-    );
+    onAuthenticated(authUser, token);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setInfoMessage('');
-    setUnverifiedEmail(null);
     setSubmitting(true);
 
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanIdentifier = email.trim();
+    const cleanEmail = cleanIdentifier.toLowerCase();
     const cleanUsername = username.trim().replace(/^@+/, '');
 
     try {
       if (mode === 'forgot') {
-        if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        if (!cleanEmail || !cleanEmail.includes('@')) {
           setError('Please enter a valid email address.');
           return;
         }
         await sendPasswordResetEmail(auth, cleanEmail);
-        setPassword('');
-        setMode('login');
-        setInfoMessage(
-          `Password reset link sent to ${cleanEmail}. Check your inbox (or spam folder) to set a new password.`
-        );
+        setInfoMessage('Password reset email sent! Check your inbox to reset your password.');
         return;
       }
 
       if (mode === 'signup') {
-        if (
-          !cleanUsername ||
-          cleanUsername.length < MIN_USERNAME_LEN ||
-          cleanUsername.length > MAX_USERNAME_LEN ||
-          !USERNAME_REGEX.test(cleanUsername)
-        ) {
-          setError(
-            'Please enter a valid username (3–24 characters: letters, numbers, or underscores).'
-          );
-          return;
-        }
-
         const avail = await checkUsernameAvailable(cleanUsername);
         if (!avail.available) {
           setUsernameStatus({
             checking: false,
             available: false,
-            reason: avail.reason || 'This username is already taken',
+            reason: avail.reason || 'Please enter a valid username',
           });
-          setError(avail.reason || 'This username is already taken. Please choose another.');
+          setError(
+            avail.reason ||
+              'Please enter a valid username (3–24 characters: letters, numbers, or underscores).'
+          );
           return;
         }
 
+        try {
+          sessionStorage.setItem('taskmaster_pending_signup_username', cleanUsername);
+        } catch {
+          // Ignore storage errors
+        }
         const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-
         try {
           await updateProfile(cred.user, { displayName: cleanUsername });
         } catch {
-          // Best-effort profile displayName
+          // Non-fatal if displayName update fails
         }
-
-        localStorage.setItem(`taskmaster_username_${cred.user.uid}`, cleanUsername);
-
-        // Create Firestore user document at users/{username}{uid}
-        await createRegisteredUserDocument(cred.user, cleanUsername);
-
-        // Save username & hashed password in server store for uniqueness enforcement
         try {
-          await fetch('/api/auth/register', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              username: cleanUsername,
-              email: cleanEmail,
-              password,
-            }),
-          });
+          localStorage.setItem(`taskmaster_username_${cred.user.uid}`, cleanUsername);
+          localStorage.setItem('taskmaster_has_account_hint', '1');
+          saveUsernameEmailMapping(cleanUsername, cleanEmail);
         } catch {
-          // Non-fatal if server store is unavailable
+          // Ignore storage errors
         }
-
         try {
           await sendEmailVerification(cred.user);
-        } catch {
-          // Verification email sending best-effort
+        } finally {
+          await signOut(auth).catch(() => undefined);
+          try {
+            sessionStorage.removeItem('taskmaster_pending_signup_username');
+          } catch {
+            // Ignore storage errors
+          }
         }
-
-        // Do NOT auto-login after signup; redirect to Sign In with pre-filled email
-        try {
-          await signOut(auth);
-        } catch {
-          // Best-effort sign out
-        }
-
-        const msg =
-          'Account created! Check your email and confirm your account before logging in.';
-        localStorage.setItem('taskmaster_has_account_hint', '1');
-        sessionStorage.setItem('taskmaster_signup_prefill_email', cleanEmail);
-        sessionStorage.setItem('taskmaster_signup_success_msg', msg);
-
-        setEmail(cleanEmail);
         setPassword('');
-        setMode('login');
-        setInfoMessage(msg);
+        setVerificationEmail(cred.user.email || cleanEmail);
         return;
       } else {
-        const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
-        const fbUser = cred.user;
-
-        if (!fbUser.emailVerified) {
-          setUnverifiedEmail(cleanEmail);
-          setError('Check your email and confirm your account before logging in.');
-          try {
-            await signOut(auth);
-          } catch {
-            // Best-effort sign out
+        let loginEmail = cleanEmail;
+        if (!cleanIdentifier.includes('@')) {
+          const mapped = readUsernameEmailMap()[cleanIdentifier.replace(/^@+/, '').toLowerCase()];
+          if (!mapped) {
+            setError('Please enter your email address to sign in.');
+            return;
           }
+          loginEmail = mapped;
+        }
+
+        const cred = await signInWithEmailAndPassword(auth, loginEmail, password);
+        try {
+          await cred.user.reload();
+        } catch {
+          // Use latest available user flags if reload fails
+        }
+
+        if (!cred.user.emailVerified) {
+          try {
+            await sendEmailVerification(cred.user);
+          } catch {
+            // Avoid failing login gate if resend is rate-limited
+          }
+          await signOut(auth).catch(() => undefined);
+          setPassword('');
+          setVerificationEmail(cred.user.email || loginEmail);
           return;
         }
 
-        await finishAuthenticatedSession(fbUser, 'password');
+        await completeLogin(cred.user);
       }
     } catch (err: any) {
-      if (mode === 'forgot' && err?.code === 'auth/user-not-found') {
-        setError('No account was found with that email address.');
-      } else {
-        setError(formatFirebaseAuthError(err));
+      try {
+        sessionStorage.removeItem('taskmaster_pending_signup_username');
+      } catch {
+        // Ignore storage errors
       }
+      setError(mapFirebaseAuthError(err));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleResendVerificationEmail = async () => {
-    if (!email.trim() || !password) {
-      setError('Enter your email and password above, then click Resend verification email.');
-      return;
-    }
-    setResendingVerification(true);
-    setError('');
-    try {
-      const cred = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
-      if (cred.user.emailVerified) {
-        setUnverifiedEmail(null);
-        await finishAuthenticatedSession(cred.user, 'password');
-        return;
-      }
-      await sendEmailVerification(cred.user);
-      await signOut(auth);
-      setInfoMessage(`Verification email resent to ${email.trim().toLowerCase()}. Check your inbox.`);
-    } catch (err: any) {
-      setError(formatFirebaseAuthError(err));
-    } finally {
-      setResendingVerification(false);
-    }
-  };
-
   return (
-    <div className="min-h-[100dvh] w-full flex flex-col items-center justify-between px-4 py-8 overflow-y-auto bg-gradient-to-br from-[#EEF2FF] via-[#E8EEFF] to-[#DFE7FA] text-slate-900">
+    <div className="min-h-[100dvh] w-full flex flex-col items-center justify-between px-3.5 sm:px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] overflow-y-auto bg-gradient-to-br from-[#EEF2FF] via-[#E8EEFF] to-[#DFE7FA] text-slate-900">
       <div className="w-full max-w-[400px] my-auto flex flex-col items-center">
         {/* Floating Auth Card */}
-        <div className="w-full rounded-[28px] bg-[#F8FAFF]/95 backdrop-blur-md border border-white/80 px-7 py-9 sm:px-9 sm:py-10 shadow-[0_24px_60px_-15px_rgba(79,70,229,0.16)]">
+        <div className="w-full rounded-[28px] bg-[#F8FAFF]/95 backdrop-blur-md border border-white/80 px-5 py-7 sm:px-9 sm:py-10 shadow-[0_24px_60px_-15px_rgba(79,70,229,0.16)]">
           {/* App Icon Badge */}
           <div className="flex justify-center mb-5">
             <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#3B82F6] to-[#2563EB] flex items-center justify-center shadow-[0_12px_24px_-6px_rgba(37,99,235,0.45)]">
@@ -393,13 +390,43 @@ export function AuthScreen({ isDark, language, onAuthenticated }: AuthScreenProp
           </div>
 
           {/* Header */}
+          {verificationEmail ? (
+            <div className="text-center space-y-5">
+              <div>
+                <h1 className="text-[24px] font-bold tracking-tight text-slate-900 leading-tight">
+                  Verify Your Email
+                </h1>
+                <p className="text-[13.5px] text-slate-600 mt-3 leading-relaxed">
+                  We have sent you a verification email to{' '}
+                  <span className="font-semibold text-slate-900 break-all">{verificationEmail}</span>.
+                  Please verify it and log in.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setEmail(verificationEmail);
+                  setVerificationEmail(null);
+                  setMode('login');
+                  setPassword('');
+                  setError('');
+                  setInfoMessage('');
+                }}
+                className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#5D52F6] to-[#4A3EE8] hover:from-[#5246EE] hover:to-[#4034DA] active:scale-[0.99] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-[0_10px_24px_-6px_rgba(79,70,229,0.52)] transition-all cursor-pointer"
+              >
+                <span>Login</span>
+              </button>
+            </div>
+          ) : (
+            <>
           <div className="text-center mb-6">
             <h1 className="text-[24px] font-bold tracking-tight text-slate-900 leading-tight">
               {mode === 'forgot' ? 'Reset Password' : 'Welcome to TaskMaster'}
             </h1>
             <p className="text-[13.5px] text-slate-500 mt-1.5">
               {mode === 'forgot'
-                ? 'Enter your email address to receive a password reset link.'
+                ? 'Enter your email address to reset your password.'
                 : mode === 'signup'
                 ? 'Join TaskMaster and build daily consistency.'
                 : 'Sign in to continue tracking your daily tasks.'}
@@ -482,13 +509,13 @@ export function AuthScreen({ isDark, language, onAuthenticated }: AuthScreenProp
             <div className="relative">
               <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                type="email"
+                type={mode === 'signup' || mode === 'forgot' ? 'email' : 'text'}
                 required
-                autoComplete="email"
-                aria-label="Email"
+                autoComplete={mode === 'login' ? 'username' : 'email'}
+                aria-label={mode === 'login' ? 'Email or username' : 'Email'}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
+                placeholder={mode === 'login' ? 'Email or username' : 'name@example.com'}
                 className="w-full rounded-xl bg-white border border-slate-200/90 pl-10 pr-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus:border-[#5B52F0] focus:ring-2 focus:ring-[#5B52F0]/15"
               />
             </div>
@@ -525,7 +552,6 @@ export function AuthScreen({ isDark, language, onAuthenticated }: AuthScreenProp
                         setMode('forgot');
                         setError('');
                         setInfoMessage('');
-                        setUnverifiedEmail(null);
                       }}
                       className="text-xs font-medium text-[#4F46E5] hover:text-[#3730A3] hover:underline underline-offset-2 cursor-pointer"
                     >
@@ -565,18 +591,6 @@ export function AuthScreen({ isDark, language, onAuthenticated }: AuthScreenProp
                 <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>{error}</span>
               </p>
-              {unverifiedEmail && mode === 'login' && (
-                <button
-                  type="button"
-                  onClick={handleResendVerificationEmail}
-                  disabled={resendingVerification}
-                  className="text-xs font-semibold text-[#4F46E5] hover:text-[#3730A3] underline underline-offset-2 cursor-pointer disabled:opacity-50"
-                >
-                  {resendingVerification
-                    ? 'Sending verification email...'
-                    : 'Resend verification email'}
-                </button>
-              )}
             </div>
           )}
 
@@ -591,7 +605,6 @@ export function AuthScreen({ isDark, language, onAuthenticated }: AuthScreenProp
                     setMode('login');
                     setError('');
                     setInfoMessage('');
-                    setUnverifiedEmail(null);
                   }}
                   className="text-[#4F46E5] font-semibold underline underline-offset-2 hover:text-[#3730A3] cursor-pointer"
                 >
@@ -607,7 +620,6 @@ export function AuthScreen({ isDark, language, onAuthenticated }: AuthScreenProp
                     setMode('login');
                     setError('');
                     setInfoMessage('');
-                    setUnverifiedEmail(null);
                     sessionStorage.removeItem('taskmaster_signup_success_msg');
                   }}
                   className="text-[#4F46E5] font-semibold underline underline-offset-2 hover:text-[#3730A3] cursor-pointer"
@@ -624,7 +636,6 @@ export function AuthScreen({ isDark, language, onAuthenticated }: AuthScreenProp
                     setMode('signup');
                     setError('');
                     setInfoMessage('');
-                    setUnverifiedEmail(null);
                     sessionStorage.removeItem('taskmaster_signup_success_msg');
                     sessionStorage.removeItem('taskmaster_signup_prefill_email');
                   }}
@@ -635,6 +646,8 @@ export function AuthScreen({ isDark, language, onAuthenticated }: AuthScreenProp
               </>
             )}
           </p>
+            </>
+          )}
         </div>
       </div>
 

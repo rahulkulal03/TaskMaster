@@ -8,6 +8,7 @@ import {
 } from '../utils/storage';
 
 export type OfflineMutationKind =
+  | 'user_profile_ensure'
   | 'user_profile_update'
   | 'user_login_timestamp'
   | 'habit_create'
@@ -30,6 +31,10 @@ export type OfflineMutationKind =
   | 'body_measurement_update_single'
   | 'settings_break_days'
   | 'settings_preferences'
+  | 'goal_create'
+  | 'goal_update'
+  | 'goal_delete'
+  | 'activity_entry'
   | 'activity_log';
 
 export interface OfflineMutationSpec {
@@ -69,6 +74,23 @@ const userDocIdKey = (uid: string) => `tm_user_doc_id_v1_${uid}`;
 
 let replayExecutor: ((op: QueuedOfflineMutation) => Promise<void>) | null = null;
 const inFlightReplayByUid = new Map<string, Promise<boolean>>();
+const queueLockByUid = new Map<string, Promise<unknown>>();
+
+function withQueueLock<T>(uid: string, task: () => Promise<T>): Promise<T> {
+  const previous = queueLockByUid.get(uid) || Promise.resolve();
+  const next = previous.catch(() => undefined).then(task);
+  const tail = next.then(
+    () => undefined,
+    () => undefined
+  );
+  queueLockByUid.set(uid, tail);
+  void tail.finally(() => {
+    if (queueLockByUid.get(uid) === tail) {
+      queueLockByUid.delete(uid);
+    }
+  });
+  return next;
+}
 
 export function registerOfflineMutationExecutor(
   executor: (op: QueuedOfflineMutation) => Promise<void>
@@ -105,9 +127,9 @@ export async function saveOfflineSnapshot(
     ...snapshot,
     savedAt: snapshot.savedAt || new Date().toISOString(),
   };
-  await writeBackupKey(snapshotKey(uid), payload);
-  // Also keep a mirror in localStorage when within browser quota
+  // Write synchronously to localStorage first so sudden tab closes retain data
   writeStoredJson(snapshotKey(uid), payload);
+  await writeBackupKey(snapshotKey(uid), payload);
 }
 
 export async function loadOfflineSnapshot(uid: string): Promise<OfflineSnapshotPayload | null> {
@@ -152,83 +174,87 @@ export async function enqueueOfflineMutation(
   payload: Record<string, any>
 ): Promise<number> {
   if (!uid || !key) return 0;
-  const now = new Date().toISOString();
-  let queue = await getOfflineMutationQueue(uid);
+  return withQueueLock(uid, async () => {
+    const now = new Date().toISOString();
+    let queue = await getOfflineMutationQueue(uid);
 
-  // Conflict resolution inside queue before appending
-  if (kind === 'habit_archive') {
-    const habitId = payload.habitId;
-    queue = queue.filter((op) => !(op.kind === 'habit_update_title' && op.payload?.habitId === habitId));
-  } else if (kind === 'reminder_delete') {
-    const reminderId = payload.reminderId;
-    queue = queue.filter(
-      (op) =>
-        !(
-          (op.kind === 'reminder_create' ||
-            op.kind === 'reminder_update' ||
-            op.kind === 'reminder_toggle' ||
-            op.kind === 'reminder_snooze') &&
-          op.payload?.reminderId === reminderId &&
-          op.payload?.id !== reminderId
-        ) &&
-        !(
-          op.kind === 'reminder_create' &&
-          op.payload?.reminder?.id === reminderId
-        )
-    );
-  } else if (kind === 'workout_delete') {
-    const workoutId = payload.workoutId;
-    queue = queue.filter(
-      (op) =>
-        !(
-          (op.kind === 'workout_update' || op.kind === 'workout_toggle') &&
-          op.payload?.workoutId === workoutId
-        ) &&
-        !(op.kind === 'workout_create' && op.payload?.entry?.workoutId === workoutId)
-    );
-  } else if (kind === 'workout_clear_day' && Array.isArray(payload.workoutIds)) {
-    const idSet = new Set<string>(payload.workoutIds);
-    queue = queue.filter(
-      (op) =>
-        !(
-          (op.kind === 'workout_update' ||
-            op.kind === 'workout_toggle' ||
-            op.kind === 'workout_delete') &&
-          idSet.has(op.payload?.workoutId)
-        ) &&
-        !(op.kind === 'workout_create' && idSet.has(op.payload?.entry?.workoutId))
-    );
-  }
+    // Conflict resolution inside queue before appending
+    if (kind === 'habit_archive') {
+      const habitId = payload.habitId;
+      queue = queue.filter((op) => !(op.kind === 'habit_update_title' && op.payload?.habitId === habitId));
+    } else if (kind === 'reminder_delete') {
+      const reminderId = payload.reminderId;
+      queue = queue.filter(
+        (op) =>
+          !(
+            (op.kind === 'reminder_create' ||
+              op.kind === 'reminder_update' ||
+              op.kind === 'reminder_toggle' ||
+              op.kind === 'reminder_snooze') &&
+            op.payload?.reminderId === reminderId &&
+            op.payload?.id !== reminderId
+          ) &&
+          !(
+            op.kind === 'reminder_create' &&
+            op.payload?.reminder?.id === reminderId
+          )
+      );
+    } else if (kind === 'workout_delete') {
+      const workoutId = payload.workoutId;
+      queue = queue.filter(
+        (op) =>
+          !(
+            (op.kind === 'workout_update' || op.kind === 'workout_toggle') &&
+            op.payload?.workoutId === workoutId
+          ) &&
+          !(op.kind === 'workout_create' && op.payload?.entry?.workoutId === workoutId)
+      );
+    } else if (kind === 'workout_clear_day' && Array.isArray(payload.workoutIds)) {
+      const idSet = new Set<string>(payload.workoutIds);
+      queue = queue.filter(
+        (op) =>
+          !(
+            (op.kind === 'workout_update' ||
+              op.kind === 'workout_toggle' ||
+              op.kind === 'workout_delete') &&
+            idSet.has(op.payload?.workoutId)
+          ) &&
+          !(op.kind === 'workout_create' && idSet.has(op.payload?.entry?.workoutId))
+      );
+    }
 
-  const existingIdx = queue.findIndex((item) => item.key === key);
-  const nextEntry: QueuedOfflineMutation = {
-    key,
-    uid,
-    label,
-    kind,
-    payload,
-    createdAt: existingIdx >= 0 ? queue[existingIdx].createdAt : now,
-    updatedAt: now,
-  };
+    const existingIdx = queue.findIndex((item) => item.key === key);
+    const nextEntry: QueuedOfflineMutation = {
+      key,
+      uid,
+      label,
+      kind,
+      payload,
+      createdAt: existingIdx >= 0 ? queue[existingIdx].createdAt : now,
+      updatedAt: now,
+    };
 
-  if (existingIdx >= 0) {
-    queue[existingIdx] = nextEntry;
-  } else {
-    queue.push(nextEntry);
-  }
+    if (existingIdx >= 0) {
+      queue[existingIdx] = nextEntry;
+    } else {
+      queue.push(nextEntry);
+    }
 
-  await persistOfflineMutationQueue(uid, queue);
-  return queue.length;
+    await persistOfflineMutationQueue(uid, queue);
+    return queue.length;
+  });
 }
 
 export async function removeOfflineMutation(uid: string, key: string): Promise<number> {
   if (!uid || !key) return 0;
-  const queue = await getOfflineMutationQueue(uid);
-  const filtered = queue.filter((item) => item.key !== key);
-  if (filtered.length !== queue.length) {
-    await persistOfflineMutationQueue(uid, filtered);
-  }
-  return filtered.length;
+  return withQueueLock(uid, async () => {
+    const queue = await getOfflineMutationQueue(uid);
+    const filtered = queue.filter((item) => item.key !== key);
+    if (filtered.length !== queue.length) {
+      await persistOfflineMutationQueue(uid, filtered);
+    }
+    return filtered.length;
+  });
 }
 
 export async function replayOfflineMutations(uid: string): Promise<boolean> {
@@ -243,29 +269,47 @@ export async function replayOfflineMutations(uid: string): Promise<boolean> {
   }
 
   const runner = (async () => {
-    const queue = await getOfflineMutationQueue(uid);
-    if (queue.length === 0) return true;
+    const rawQueue = await withQueueLock(uid, () => getOfflineMutationQueue(uid));
+    if (rawQueue.length === 0) return true;
 
-    const remaining: QueuedOfflineMutation[] = [];
-    let allOk = true;
+    const priority = (kind: OfflineMutationKind): number => {
+      if (kind === 'user_profile_ensure') return 0;
+      if (kind === 'user_profile_update' || kind === 'user_login_timestamp') return 1;
+      return 2;
+    };
+    const queue = [...rawQueue].sort((a, b) => priority(a.kind) - priority(b.kind));
+
+    const failedKeys = new Set<string>();
+    const succeededKeys = new Set<string>();
+    let abortedOffline = false;
 
     for (let i = 0; i < queue.length; i++) {
       const op = queue[i];
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        remaining.push(...queue.slice(i));
-        allOk = false;
+        abortedOffline = true;
         break;
       }
       try {
         await replayExecutor!(op);
+        succeededKeys.add(op.key);
       } catch {
-        remaining.push(op);
-        allOk = false;
+        failedKeys.add(op.key);
       }
     }
 
-    await persistOfflineMutationQueue(uid, remaining);
-    return allOk && remaining.length === 0;
+    return withQueueLock(uid, async () => {
+      // Only remove operations whose timestamp wasn't superseded by a newer mutation queued during replay
+      const latestQueue = await getOfflineMutationQueue(uid);
+      const snapshotUpdatedAt = new Map(queue.map((q) => [q.key, q.updatedAt]));
+      const nextRemaining = latestQueue.filter((item) => {
+        if (succeededKeys.has(item.key) && snapshotUpdatedAt.get(item.key) === item.updatedAt) {
+          return false;
+        }
+        return true;
+      });
+      await persistOfflineMutationQueue(uid, nextRemaining);
+      return !abortedOffline && failedKeys.size === 0 && nextRemaining.length === 0;
+    });
   })().finally(() => {
     inFlightReplayByUid.delete(uid);
   });

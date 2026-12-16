@@ -17,7 +17,7 @@ import {
   evaluateMilestoneProgress,
   MILESTONE_DEFINITIONS,
   milestoneToRankTier,
-} from '../utils/firestoreAchievements';
+} from '../utils/localAchievements';
 import { RANK_TIERS, RankTier } from '../utils/ranking';
 import { AnimatedBadge } from './AnimatedBadge';
 
@@ -193,11 +193,11 @@ export function Achievements({
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
           {RANK_TIERS.map((tier) => {
             const rankUnlockedDate = ranking.unlockedBadges[tier.id];
-            const firestoreRecord = records[`rank_${tier.id}`];
-            const unlocked = Boolean(rankUnlockedDate || firestoreRecord?.unlocked);
+            const achievementRecord = records[`rank_${tier.id}`];
+            const unlocked = Boolean(rankUnlockedDate || achievementRecord?.unlocked);
             const displayDate =
               rankUnlockedDate ||
-              (firestoreRecord?.unlockedAt ? firestoreRecord.unlockedAt.slice(0, 10) : undefined);
+              (achievementRecord?.unlockedAt ? achievementRecord.unlockedAt.slice(0, 10) : undefined);
 
             return (
               <button

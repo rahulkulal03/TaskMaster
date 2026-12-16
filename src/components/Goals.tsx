@@ -21,7 +21,7 @@ import {
   getCachedGoals,
   GoalUserMeta,
   updateUserGoal,
-} from '../utils/firestoreGoals';
+} from '../utils/localGoals';
 
 interface GoalsProps {
   uid: string;
@@ -187,7 +187,7 @@ export function Goals({ uid, userMeta, isDark, language, onToast }: GoalsProps) 
       }
       setShowFormModal(false);
     } catch {
-      // Refresh from local cache fallback kept inside firestoreGoals
+      // Refresh from local cache fallback kept inside localGoals
       setGoals(getCachedGoals(uid));
       onToast('error', t(language, 'goals.toast_error'));
       setShowFormModal(false);
@@ -719,7 +719,7 @@ export function Goals({ uid, userMeta, isDark, language, onToast }: GoalsProps) 
             onClick={() => !isSubmitting && setShowFormModal(false)}
           />
           <div
-            className={`relative w-full max-w-md rounded-2xl border p-5 sm:p-6 shadow-2xl z-10 animate-in zoom-in-95 duration-200 my-auto max-h-[90vh] overflow-y-auto custom-scrollbar ${
+            className={`relative w-full max-w-md rounded-2xl border p-4 sm:p-6 shadow-2xl z-10 animate-in zoom-in-95 duration-200 my-auto max-h-[90dvh] overflow-y-auto custom-scrollbar ${
               isDark
                 ? 'bg-[#131D33] border-blue-900/40 text-white'
                 : 'bg-white border-neutral-200 text-neutral-900'

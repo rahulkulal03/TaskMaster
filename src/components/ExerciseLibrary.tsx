@@ -26,17 +26,26 @@ export function ExerciseLibrary({ onSelect, onClose, isDark, initialCategory = '
   const currentMainPart = MAIN_BODY_PARTS.find(p => p.name.toLowerCase() === activeCategory.toLowerCase());
 
   const filteredExercises = EXERCISE_DB.filter(ex => {
-    const matchesCategory = activeCategory === 'All' || 
-      ex.category.toLowerCase() === activeCategory.toLowerCase() || 
-      ex.mainBodyPart.toLowerCase() === activeCategory.toLowerCase() ||
-      (activeCategory.toLowerCase().includes('full body') && (ex.category.toLowerCase().includes('full body') || ex.mainBodyPart.toLowerCase().includes('full body'))) ||
-      (activeCategory.toLowerCase().includes('home workout') && (ex.category.toLowerCase().includes('home workout') || ex.mainBodyPart.toLowerCase().includes('home workout'))) ||
-      (activeCategory.toLowerCase().includes('shoulder') && (ex.category.toLowerCase().includes('shoulder') || ex.mainBodyPart.toLowerCase().includes('shoulder')));
-    const matchesSubPart = !activeSubPart || activeSubPart === 'All' || ex.subPart.toLowerCase() === activeSubPart.toLowerCase();
+    const activeCatLower = activeCategory.toLowerCase();
+    const activeSubLower = activeSubPart ? activeSubPart.toLowerCase() : null;
+    const matchesTarget = (cat: string, sub: string) => {
+      const catLower = cat.toLowerCase();
+      const matchCat = activeCategory === 'All' ||
+        catLower === activeCatLower ||
+        (activeCatLower.includes('full body') && catLower.includes('full body')) ||
+        (activeCatLower.includes('home workout') && catLower.includes('home workout')) ||
+        (activeCatLower.includes('shoulder') && catLower.includes('shoulder'));
+      const matchSub = !activeSubLower || activeSubLower === 'all' || sub.toLowerCase() === activeSubLower;
+      return matchCat && matchSub;
+    };
+    const matchesCategoryAndSub =
+      matchesTarget(ex.category, ex.subPart) ||
+      matchesTarget(ex.mainBodyPart, ex.subPart) ||
+      (ex.additionalCategories?.some(t => matchesTarget(t.category, t.subPart)) ?? false);
     const matchesSearch = ex.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       ex.subPart.toLowerCase().includes(searchQuery.toLowerCase()) ||
       ex.targetMuscles.some(m => m.toLowerCase().includes(searchQuery.toLowerCase()));
-    return matchesCategory && matchesSubPart && matchesSearch;
+    return matchesCategoryAndSub && matchesSearch;
   });
 
   return (
@@ -145,9 +154,20 @@ export function ExerciseLibrary({ onSelect, onClose, isDark, initialCategory = '
                   : 'bg-white border-neutral-200 hover:border-blue-400 hover:shadow-lg'
               }`}
             >
-              {/* Image Container with Highlighted Muscle Overlay OR Vector Icon */}
-              <div className="w-full aspect-[16/10] overflow-hidden relative bg-black shrink-0 flex items-center justify-center p-2">
-                {ex.image ? (
+              {/* Video / Image Container with Highlighted Muscle Overlay OR Vector Icon */}
+              <div className={`w-full aspect-[16/10] overflow-hidden relative shrink-0 flex items-center justify-center ${
+                ex.videoUrl ? 'bg-white p-0' : 'bg-black p-2'
+              }`}>
+                {ex.videoUrl ? (
+                  <video
+                    src={ex.videoUrl}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    className="w-full h-full object-contain bg-white"
+                  />
+                ) : ex.image ? (
                   <img 
                     src={ex.image} 
                     alt={ex.name} 

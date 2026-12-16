@@ -59,10 +59,6 @@ export default defineConfig(({mode}) => {
           navigateFallbackDenylist: [/^\/api\//, /^\/auth\//, /^\/__\//],
           runtimeCaching: [
             {
-              urlPattern: /^https:\/\/(firestore|identitytoolkit|securetoken)\.googleapis\.com\/.*/i,
-              handler: 'NetworkOnly',
-            },
-            {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
@@ -103,7 +99,7 @@ export default defineConfig(({mode}) => {
     },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     optimizeDeps: {

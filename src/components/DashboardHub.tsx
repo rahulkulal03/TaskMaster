@@ -3,7 +3,7 @@ import { BarChart2, Target, Trophy } from 'lucide-react';
 import { AchievementRecord, DashboardSection } from '../types';
 import { t } from '../translations';
 import { ActivityDashboardMetrics } from '../utils/activityAnalytics';
-import { GoalUserMeta } from '../utils/firestoreGoals';
+import { GoalUserMeta } from '../utils/localGoals';
 import { RankTier } from '../utils/ranking';
 import { Goals } from './Goals';
 import { ActivityDashboard } from './ActivityDashboard';

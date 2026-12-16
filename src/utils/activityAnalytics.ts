@@ -1,5 +1,4 @@
 import {
-  addDays,
   eachDayOfInterval,
   endOfMonth,
   format,
@@ -9,16 +8,6 @@ import {
   subMonths,
 } from 'date-fns';
 import {
-  collection,
-  doc,
-  getDocs,
-  query,
-  serverTimestamp,
-  setDoc,
-  Timestamp,
-  where,
-} from 'firebase/firestore';
-import {
   ActivityLogItem,
   BreakSettings,
   Completions,
@@ -27,17 +16,13 @@ import {
   Workout,
 } from '../types';
 import {
-  db,
-  ensureUserDocument,
-  handleFirestoreError,
-  OperationType,
-} from '../firebase';
-import { getUserDocId } from '../services/firestore/common';
-import {
   calculateRankingState,
   getDayCompletionCount,
+  PersistedRankingStats,
   RankingSummary,
 } from './ranking';
+import { enqueueAndSyncCloudMutation, fetchCloudActivities } from '../services/firestoreSync';
+import { isPRStorageWorkout } from './exercisePRs';
 
 export interface DailyPoint {
   dateStr: string;
@@ -119,6 +104,7 @@ export function computeActivityAnalytics(params: {
   reminders: Reminder[];
   completedRemindersCount: number;
   breakSettings?: BreakSettings;
+  rankingStats?: PersistedRankingStats;
 }): ActivityDashboardMetrics {
   const {
     tasks,
@@ -127,12 +113,18 @@ export function computeActivityAnalytics(params: {
     reminders,
     completedRemindersCount,
     breakSettings,
+    rankingStats,
   } = params;
 
   const today = new Date();
   const todayStr = format(today, 'yyyy-MM-dd');
 
-  const ranking = calculateRankingState(tasks, completions, undefined, breakSettings);
+  const ranking = calculateRankingState(
+    tasks,
+    completions,
+    rankingStats ?? { longestStreak: 0, unlockedBadges: {} },
+    breakSettings
+  );
 
   // 1. Daily Habit Completion
   const dailyTotal = tasks.length;
@@ -259,7 +251,9 @@ export function computeActivityAnalytics(params: {
 
   // 5. Workouts & Exercise Sets
   const activeWorkouts = workouts.filter(
-    (w) => (Array.isArray(w.exercises) && w.exercises.length > 0) || Boolean(w.completed)
+    (w) =>
+      !isPRStorageWorkout(w) &&
+      ((Array.isArray(w.exercises) && w.exercises.length > 0) || Boolean(w.completed))
   );
   const totalWorkoutSessions = activeWorkouts.length;
   let totalExerciseSets = 0;
@@ -337,7 +331,7 @@ export function computeActivityAnalytics(params: {
 }
 
 // ============================================================================
-// Firestore Activity Log Sync (users/{uid}/activity/{activityId})
+// Activity Log (Cloud Firestore + offline localStorage fallback)
 // ============================================================================
 
 const LOCAL_ACTIVITY_KEY = (uid: string) => `taskmaster_activity_${uid}`;
@@ -353,21 +347,12 @@ function readLocalActivity(uid: string): ActivityLogItem[] {
   }
 }
 
-function writeLocalActivity(uid: string, items: ActivityLogItem[]): void {
+export function writeLocalActivity(uid: string, items: ActivityLogItem[]): void {
   try {
     localStorage.setItem(LOCAL_ACTIVITY_KEY(uid), JSON.stringify(items.slice(0, 60)));
   } catch {
     // Ignore storage quota errors
   }
-}
-
-function toIsoString(val: unknown): string {
-  if (val instanceof Timestamp) return val.toDate().toISOString();
-  if (val && typeof (val as any).toDate === 'function') {
-    return (val as any).toDate().toISOString();
-  }
-  if (typeof val === 'string') return val;
-  return new Date().toISOString();
 }
 
 export async function logUserActivity(params: {
@@ -383,7 +368,7 @@ export async function logUserActivity(params: {
     authProvider?: 'password' | 'google' | 'both';
   };
 }): Promise<ActivityLogItem> {
-  const { uid, activityType, description, metadata, userMeta } = params;
+  const { uid, activityType, description, metadata } = params;
   const dateStr = params.date || format(new Date(), 'yyyy-MM-dd');
   const id = `act_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const nowIso = new Date().toISOString();
@@ -401,36 +386,13 @@ export async function logUserActivity(params: {
   const existing = readLocalActivity(uid);
   writeLocalActivity(uid, [localItem, ...existing]);
 
-  const userDocId = getUserDocId(uid);
-  const path = `users/${userDocId}/activity/${id}`;
-  try {
-    await ensureUserDocument({
-      uid,
-      username: userMeta?.username,
-      displayName: userMeta?.displayName,
-      email: userMeta?.email,
-      authProvider: userMeta?.authProvider,
-    });
-    const payload: Record<string, unknown> = {
-      id,
-      uid,
-      activityType: localItem.activityType,
-      description: localItem.description,
-      date: dateStr,
-      createdAt: serverTimestamp(),
-    };
-    if (metadata && Object.keys(metadata).length > 0) {
-      payload.metadata = metadata;
-    }
-    await setDoc(doc(db, 'users', userDocId, 'activity', id), payload);
-  } catch (error) {
-    // Log structured Firestore diagnostic without breaking primary user workflow
-    try {
-      handleFirestoreError(error, OperationType.CREATE, path);
-    } catch {
-      // Swallowed intentionally for non-blocking activity telemetry
-    }
-  }
+  void enqueueAndSyncCloudMutation(
+    uid,
+    `activity_${id}`,
+    localItem.description,
+    'activity_log',
+    { item: localItem }
+  );
 
   return localItem;
 }
@@ -439,44 +401,12 @@ export async function fetchUserActivities(uid: string, maxItems: number = 20): P
   items: ActivityLogItem[];
   fromCache: boolean;
 }> {
-  const userDocId = getUserDocId(uid);
-  const path = `users/${userDocId}/activity`;
-  try {
-    const q = query(collection(db, 'users', userDocId, 'activity'), where('uid', '==', uid));
-    const snap = await getDocs(q);
-    const items: ActivityLogItem[] = snap.docs
-      .map((d) => {
-        const data = d.data();
-        return {
-          id: String(data.id || d.id),
-          uid: String(data.uid || uid),
-          activityType: String(data.activityType || 'activity'),
-          description: String(data.description || ''),
-          date: String(data.date || format(new Date(), 'yyyy-MM-dd')),
-          metadata:
-            data.metadata && typeof data.metadata === 'object'
-              ? (data.metadata as Record<string, string | number | boolean>)
-              : undefined,
-          createdAt: toIsoString(data.createdAt),
-        };
-      })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, maxItems);
-
-    if (items.length > 0) {
-      writeLocalActivity(uid, items);
-      return { items, fromCache: false };
-    }
-    const local = readLocalActivity(uid).slice(0, maxItems);
-    return { items: local, fromCache: local.length > 0 };
-  } catch (error) {
-    try {
-      handleFirestoreError(error, OperationType.LIST, path);
-    } catch {
-      // Fall back to local cache gracefully if offline or Firestore rules not yet published
-    }
-    return { items: readLocalActivity(uid).slice(0, maxItems), fromCache: true };
+  const remoteItems = await fetchCloudActivities(uid);
+  if (remoteItems !== null) {
+    writeLocalActivity(uid, remoteItems);
+    return { items: remoteItems.slice(0, maxItems), fromCache: false };
   }
+  return { items: readLocalActivity(uid).slice(0, maxItems), fromCache: true };
 }
 
 export function getMonthLabel(date: Date = new Date()): { current: string; prev: string } {

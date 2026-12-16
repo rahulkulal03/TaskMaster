@@ -2,58 +2,52 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private user account profile owned strictly by the authenticated user.",
+      "description": "Private user account and personal profile stored under users/{userId}.",
       "type": "object",
       "properties": {
         "uid": {
           "type": "string",
-          "description": "Firebase Auth UID",
+          "description": "Firebase Authentication UID matching document ID.",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "username": {
           "type": "string",
-          "description": "Unique handle chosen by the user",
-          "minLength": 3,
-          "maxLength": 24,
-          "pattern": "^[a-zA-Z0-9_]+$"
+          "description": "User handle or normalized username.",
+          "minLength": 1,
+          "maxLength": 64
         },
         "displayName": {
           "type": "string",
-          "description": "User full display name",
-          "maxLength": 80
+          "description": "User display name.",
+          "minLength": 1,
+          "maxLength": 120
         },
         "firstName": {
           "type": "string",
-          "description": "First name",
-          "maxLength": 60
+          "maxLength": 80
         },
         "lastName": {
           "type": "string",
-          "description": "Last name",
-          "maxLength": 60
+          "maxLength": 80
         },
         "email": {
           "type": "string",
           "format": "email",
-          "description": "User email address (private PII)",
-          "minLength": 3,
-          "maxLength": 160
+          "maxLength": 254
         },
-        "dateOfBirth": {
+        "dob": {
           "type": "string",
-          "description": "Date of birth (YYYY-MM-DD or empty)",
           "maxLength": 20
         },
         "gender": {
           "type": "string",
-          "description": "Selected gender option",
-          "maxLength": 30
+          "maxLength": 32
         },
         "height": {
           "type": "string",
-          "description": "User height value",
-          "maxLength": 20
+          "maxLength": 24
         },
         "heightUnit": {
           "type": "string",
@@ -61,21 +55,19 @@
         },
         "weight": {
           "type": "string",
-          "description": "User weight value",
-          "maxLength": 20
+          "maxLength": 24
         },
         "weightUnit": {
           "type": "string",
           "enum": ["kg", "lbs"]
         },
-        "profilePhotoUrl": {
+        "avatarUrl": {
           "type": "string",
-          "description": "Compressed profile avatar data URL or HTTPS URL",
-          "maxLength": 260000
+          "maxLength": 350000
         },
         "authProvider": {
           "type": "string",
-          "enum": ["google", "password", "both"]
+          "enum": ["password", "google", "both"]
         },
         "isProfileCreated": {
           "type": "boolean"
@@ -85,15 +77,23 @@
         },
         "accountCreatedAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "maxLength": 40
         },
         "lastLoginAt": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "object",
+          "format": "timestamp",
+          "description": "Server creation timestamp."
         },
         "updatedAt": {
-          "type": "string",
-          "format": "date-time"
+          "type": "object",
+          "format": "timestamp",
+          "description": "Server update timestamp."
         }
       },
       "required": [
@@ -102,154 +102,143 @@
         "displayName",
         "email",
         "authProvider",
-        "accountCreatedAt",
-        "lastLoginAt",
-        "updatedAt"
-      ]
-    },
-    "Habit": {
-      "title": "Habit",
-      "description": "Daily habit item owned by an authenticated user.",
-      "type": "object",
-      "properties": {
-        "habitId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "title": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
-        },
-        "description": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "starred": {
-          "type": "boolean"
-        },
-        "order": {
-          "type": "number"
-        },
-        "archived": {
-          "type": "boolean"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "habitId",
-        "uid",
-        "title",
-        "description",
-        "starred",
-        "order",
-        "archived",
+        "isProfileCreated",
+        "onboardingCompleted",
         "createdAt",
         "updatedAt"
       ]
     },
-    "HabitCompletion": {
-      "title": "HabitCompletion",
-      "description": "Permanent historical habit completion record keyed by habitId and completionDate.",
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "User UI theme, language, alarm tone, and onboarding state.",
       "type": "object",
       "properties": {
-        "completionId": {
+        "uid": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "uid": {
+        "selectedTheme": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 128
+          "maxLength": 40
         },
-        "habitId": {
+        "selectedLanguage": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 128
+          "maxLength": 16
         },
-        "completionDate": {
+        "selectedBadgeAnimation": {
           "type": "string",
-          "minLength": 10,
-          "maxLength": 10,
-          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          "maxLength": 64
         },
-        "completed": {
+        "alarmTone": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "customRingtoneName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "customRingtoneData": {
+          "type": "string",
+          "maxLength": 700000
+        },
+        "onboardingCompleted": {
           "type": "boolean"
         },
-        "completedAt": {
-          "type": "string",
-          "format": "date-time"
+        "createdAt": {
+          "type": "object",
+          "format": "timestamp"
         },
         "updatedAt": {
-          "type": "string",
-          "format": "date-time"
+          "type": "object",
+          "format": "timestamp"
         }
       },
       "required": [
-        "completionId",
         "uid",
-        "habitId",
-        "completionDate",
-        "completed",
+        "selectedTheme",
+        "selectedLanguage",
+        "selectedBadgeAnimation",
+        "alarmTone",
+        "onboardingCompleted",
+        "createdAt",
         "updatedAt"
       ]
     },
-    "RankingStats": {
-      "title": "RankingStats",
-      "description": "Streak, rank points, current rank tier, and permanent unlocked badges map.",
+    "BreakSettings": {
+      "title": "BreakSettings",
+      "description": "User streak protection Sunday break and monthly break date overrides.",
       "type": "object",
       "properties": {
         "uid": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sundayBreakEnabled": {
+          "type": "boolean"
+        },
+        "breakDates": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "object",
+          "format": "timestamp"
+        },
+        "updatedAt": {
+          "type": "object",
+          "format": "timestamp"
+        }
+      },
+      "required": ["uid", "sundayBreakEnabled", "breakDates", "createdAt", "updatedAt"]
+    },
+    "RankingStats": {
+      "title": "RankingStats",
+      "description": "User streak, rank points, unlocked rank badges, and elite progress.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "currentStreak": {
-          "type": "integer"
+          "type": "number"
         },
         "longestStreak": {
-          "type": "integer"
+          "type": "number"
         },
         "rankPoints": {
-          "type": "integer"
+          "type": "number"
         },
         "currentRank": {
           "type": "string",
-          "maxLength": 40
+          "maxLength": 64
         },
         "totalCompletedDays": {
-          "type": "integer"
+          "type": "number"
         },
         "lastCompletedDate": {
           "type": "string",
-          "maxLength": 10
+          "maxLength": 20
         },
         "unlockedBadges": {
           "type": "object"
         },
         "eliteAchievedDate": {
           "type": "string",
-          "maxLength": 10
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "object",
+          "format": "timestamp"
         },
         "updatedAt": {
-          "type": "string",
-          "format": "date-time"
+          "type": "object",
+          "format": "timestamp"
         }
       },
       "required": [
@@ -261,15 +250,16 @@
         "totalCompletedDays",
         "lastCompletedDate",
         "unlockedBadges",
+        "createdAt",
         "updatedAt"
       ]
     },
-    "Reminder": {
-      "title": "Reminder",
-      "description": "Scheduled reminder and alarm history entry owned by the user.",
+    "Habit": {
+      "title": "Habit",
+      "description": "Daily habit item tracked by a user.",
       "type": "object",
       "properties": {
-        "reminderId": {
+        "id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -278,28 +268,132 @@
         "uid": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "title": {
           "type": "string",
           "minLength": 1,
+          "maxLength": 200
+        },
+        "isStarred": {
+          "type": "boolean"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "priority": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "icon": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "reminderTime": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "reminderEnabled": {
+          "type": "boolean"
+        },
+        "clientCreatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "object",
+          "format": "timestamp"
+        },
+        "updatedAt": {
+          "type": "object",
+          "format": "timestamp"
+        }
+      },
+      "required": ["id", "uid", "title", "isStarred", "archived", "createdAt", "updatedAt"]
+    },
+    "HabitCompletion": {
+      "title": "HabitCompletion",
+      "description": "Date completion map for a specific habit.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "habitId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dates": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "object",
+          "format": "timestamp"
+        },
+        "updatedAt": {
+          "type": "object",
+          "format": "timestamp"
+        }
+      },
+      "required": ["id", "uid", "habitId", "dates", "createdAt", "updatedAt"]
+    },
+    "Reminder": {
+      "title": "Reminder",
+      "description": "Scheduled alarm or notification reminder.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "text": {
+          "type": "string",
           "maxLength": 300
         },
-        "description": {
+        "taskName": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 200
+        },
+        "taskId": {
+          "type": "string",
+          "maxLength": 128
         },
         "date": {
           "type": "string",
-          "minLength": 10,
-          "maxLength": 10,
-          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          "maxLength": 20
         },
         "time": {
           "type": "string",
-          "minLength": 5,
-          "maxLength": 5,
-          "pattern": "^[0-9]{2}:[0-9]{2}$"
+          "maxLength": 16
         },
         "completed": {
           "type": "boolean"
@@ -307,47 +401,26 @@
         "notified": {
           "type": "boolean"
         },
-        "alarmTone": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "snoozeDuration": {
-          "type": "integer"
-        },
-        "snoozeUntil": {
-          "type": "string",
-          "maxLength": 40
+        "enabled": {
+          "type": "boolean"
         },
         "createdAt": {
-          "type": "string",
-          "format": "date-time"
+          "type": "object",
+          "format": "timestamp"
         },
         "updatedAt": {
-          "type": "string",
-          "format": "date-time"
+          "type": "object",
+          "format": "timestamp"
         }
       },
-      "required": [
-        "reminderId",
-        "uid",
-        "title",
-        "description",
-        "date",
-        "time",
-        "completed",
-        "notified",
-        "alarmTone",
-        "snoozeDuration",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["id", "uid", "date", "time", "completed", "notified", "createdAt", "updatedAt"]
     },
-    "WorkoutEntry": {
-      "title": "WorkoutEntry",
-      "description": "Individual logged workout exercise entry preserving complete history.",
+    "Workout": {
+      "title": "Workout",
+      "description": "Logged workout session containing exercises for a given date.",
       "type": "object",
       "properties": {
-        "workoutId": {
+        "id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -356,83 +429,41 @@
         "uid": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "exerciseId": {
+        "name": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "exerciseName": {
-          "type": "string",
-          "minLength": 1,
           "maxLength": 160
-        },
-        "category": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
         },
         "date": {
           "type": "string",
           "minLength": 10,
-          "maxLength": 10,
-          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-        },
-        "sets": {
-          "type": "integer"
-        },
-        "reps": {
-          "type": "integer"
-        },
-        "weight": {
-          "type": "number"
+          "maxLength": 20
         },
         "completed": {
           "type": "boolean"
         },
-        "notes": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "image": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "targetMuscles": {
+        "exercises": {
           "type": "array"
         },
         "createdAt": {
-          "type": "string",
-          "format": "date-time"
+          "type": "object",
+          "format": "timestamp"
         },
         "updatedAt": {
-          "type": "string",
-          "format": "date-time"
+          "type": "object",
+          "format": "timestamp"
         }
       },
-      "required": [
-        "workoutId",
-        "uid",
-        "exerciseId",
-        "exerciseName",
-        "category",
-        "date",
-        "sets",
-        "reps",
-        "weight",
-        "completed",
-        "notes",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["id", "uid", "date", "exercises", "createdAt", "updatedAt"]
     },
     "BodyMeasurement": {
       "title": "BodyMeasurement",
-      "description": "Historical body part measurement record preserving prior logs for progress comparison.",
+      "description": "Body measurements recorded for a specific date.",
       "type": "object",
       "properties": {
-        "measurementId": {
+        "id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -441,170 +472,45 @@
         "uid": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "bodyPart": {
+        "date": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "size": {
-          "type": "number"
+          "minLength": 10,
+          "maxLength": 20
         },
         "unit": {
           "type": "string",
           "enum": ["in", "cm"]
         },
-        "date": {
-          "type": "string",
-          "minLength": 10,
-          "maxLength": 10,
-          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        "measurements": {
+          "type": "object"
         },
-        "previousSize": {
-          "type": "number"
+        "previousMeasurements": {
+          "type": "object"
         },
         "notes": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 1000
         },
         "createdAt": {
-          "type": "string",
-          "format": "date-time"
+          "type": "object",
+          "format": "timestamp"
         },
         "updatedAt": {
-          "type": "string",
-          "format": "date-time"
+          "type": "object",
+          "format": "timestamp"
         }
       },
-      "required": [
-        "measurementId",
-        "uid",
-        "bodyPart",
-        "size",
-        "unit",
-        "date",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["id", "uid", "date", "unit", "measurements", "createdAt", "updatedAt"]
     },
-    "BreakDaySettings": {
-      "title": "BreakDaySettings",
-      "description": "Sunday and monthly break-day protection configuration.",
+    "Goal": {
+      "title": "Goal",
+      "description": "Personal goal with category, priority, target date, and progress.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "sundayBreakEnabled": {
-          "type": "boolean"
-        },
-        "selectedBreakDates": {
-          "type": "array"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": ["uid", "sundayBreakEnabled", "selectedBreakDates", "updatedAt"]
-    },
-    "UserPreferences": {
-      "title": "UserPreferences",
-      "description": "Cloud-synced theme, language, badge animation, and alarm tone settings.",
-      "type": "object",
-      "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "selectedTheme": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
-        },
-        "selectedLanguage": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 20
-        },
-        "selectedBadgeAnimation": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "alarmTone": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "customRingtoneName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "onboardingCompleted": {
-          "type": "boolean"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "uid",
-        "selectedTheme",
-        "selectedLanguage",
-        "selectedBadgeAnimation",
-        "alarmTone",
-        "updatedAt"
-      ]
-    },
-    "MigrationStatus": {
-      "title": "MigrationStatus",
-      "description": "Tracks safe one-time localStorage/IndexedDB to Firestore migration.",
-      "type": "object",
-      "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "migrationVersion": {
-          "type": "integer"
-        },
-        "migrationCompleted": {
-          "type": "boolean"
-        },
-        "migrationCompletedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "migratedCollections": {
-          "type": "array"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "uid",
-        "migrationVersion",
-        "migrationCompleted",
-        "migrationCompletedAt",
-        "migratedCollections",
-        "updatedAt"
-      ]
-    },
-    "Achievement": {
-      "title": "Achievement",
-      "description": "Permanent unlocked badge or achievement record.",
-      "type": "object",
-      "properties": {
-        "achievementId": {
+        "id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -613,70 +519,127 @@
         "uid": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128
-        },
-        "achievementType": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 40
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "title": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 100
+          "maxLength": 160
         },
         "description": {
           "type": "string",
+          "maxLength": 1000
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Fitness", "Education", "Career", "Personal Development", "Health", "Other"]
+        },
+        "targetDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["Low", "Medium", "High"]
+        },
+        "progress": {
+          "type": "number"
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "clientCreatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "object",
+          "format": "timestamp"
+        },
+        "updatedAt": {
+          "type": "object",
+          "format": "timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "title",
+        "description",
+        "category",
+        "targetDate",
+        "priority",
+        "progress",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Achievement": {
+      "title": "Achievement",
+      "description": "Unlocked milestone or rank achievement record.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
           "minLength": 1,
-          "maxLength": 300
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "achievementType": {
+          "type": "string",
+          "enum": ["milestone", "rank"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
         },
         "unlocked": {
           "type": "boolean"
         },
         "unlockedAt": {
           "type": "string",
-          "format": "date-time"
-        },
-        "unlockedDate": {
-          "type": "string",
-          "minLength": 10,
-          "maxLength": 10,
-          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-        },
-        "animationType": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
+          "maxLength": 40
         },
         "createdAt": {
-          "type": "string",
-          "format": "date-time"
+          "type": "object",
+          "format": "timestamp"
         },
         "updatedAt": {
-          "type": "string",
-          "format": "date-time"
+          "type": "object",
+          "format": "timestamp"
         }
       },
       "required": [
-        "achievementId",
+        "id",
         "uid",
         "achievementType",
         "title",
         "description",
         "unlocked",
-        "unlockedAt",
-        "unlockedDate",
-        "animationType",
         "createdAt",
         "updatedAt"
       ]
     },
-    "ActivityLog": {
-      "title": "ActivityLog",
-      "description": "Immutable activity audit log excluding sensitive authentication data.",
+    "ActivityEntry": {
+      "title": "ActivityEntry",
+      "description": "Chronological user activity log entry.",
       "type": "object",
       "properties": {
-        "activityId": {
+        "id": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
@@ -685,7 +648,8 @@
         "uid": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 128
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "activityType": {
           "type": "string",
@@ -695,79 +659,262 @@
         "description": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 300
+          "maxLength": 400
         },
-        "relatedItemId": {
+        "date": {
           "type": "string",
-          "maxLength": 128
+          "minLength": 10,
+          "maxLength": 20
         },
         "metadata": {
           "type": "object"
         },
-        "timestamp": {
+        "createdAt": {
+          "type": "object",
+          "format": "timestamp"
+        },
+        "updatedAt": {
+          "type": "object",
+          "format": "timestamp"
+        }
+      },
+      "required": ["id", "uid", "activityType", "description", "date", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII world leaderboard entry containing username, rank tier, rank points, and streaks.",
+      "type": "object",
+      "properties": {
+        "uid": {
           "type": "string",
-          "format": "date-time"
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "currentRank": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "rankPoints": {
+          "type": "number"
+        },
+        "currentStreak": {
+          "type": "number"
+        },
+        "longestStreak": {
+          "type": "number"
+        },
+        "unlockedBadgeCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "object",
+          "format": "timestamp"
+        },
+        "updatedAt": {
+          "type": "object",
+          "format": "timestamp"
         }
       },
       "required": [
-        "activityId",
         "uid",
-        "activityType",
-        "description",
-        "relatedItemId",
-        "metadata",
-        "timestamp"
+        "username",
+        "currentRank",
+        "rankPoints",
+        "currentStreak",
+        "longestStreak",
+        "unlockedBadgeCount",
+        "createdAt",
+        "updatedAt"
       ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Server-managed administrator role document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        },
+        "createdAt": {
+          "type": "object",
+          "format": "timestamp"
+        },
+        "updatedAt": {
+          "type": "object",
+          "format": "timestamp"
+        }
+      },
+      "required": ["uid", "email", "role", "createdAt", "updatedAt"]
+    },
+    "FeedbackMessage": {
+      "title": "FeedbackMessage",
+      "description": "User-submitted bug reports, data issues, ideas, and general feedback stored under feedback/{feedbackId}.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "category": {
+          "type": "string",
+          "enum": ["bug", "wrong_data", "idea", "other"]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "appVersion": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "reviewed"]
+        },
+        "createdAt": {
+          "type": "object",
+          "format": "timestamp"
+        },
+        "updatedAt": {
+          "type": "object",
+          "format": "timestamp"
+        }
+      },
+      "required": ["id", "uid", "category", "message", "status", "createdAt", "updatedAt"]
+    },
+    "AppRelease": {
+      "title": "AppRelease",
+      "description": "Published TaskMaster application release notice for client update prompts.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "downloadUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "forceNotice": {
+          "type": "boolean"
+        },
+        "publishedBy": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "updatedAt": {
+          "type": "object",
+          "format": "timestamp"
+        }
+      },
+      "required": ["version", "notes", "forceNotice", "updatedAt"]
     }
   },
   "firestore": {
-    "/users/{userDocId}": {
+    "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private authenticated user profile stored strictly under {username}{uid} (e.g. users/rahulkarkala0cugWrReryWYSi7n4C2fRPxr2xo2), with safe one-time migration from legacy {uid} or {username}_{uid} documents."
+      "description": "Private user account root document containing profile fields and PII."
     },
-    "/users/{userDocId}/habits/{habitId}": {
-      "schema": { "$ref": "#/entities/Habit" },
-      "description": "User daily habit definitions with soft-archive support."
-    },
-    "/users/{userDocId}/habitCompletions/{completionId}": {
-      "schema": { "$ref": "#/entities/HabitCompletion" },
-      "description": "Permanent historical habit completion records."
-    },
-    "/users/{userDocId}/ranking/stats": {
-      "schema": { "$ref": "#/entities/RankingStats" },
-      "description": "User streak, rank points, rank tier, and unlocked badge vault."
-    },
-    "/users/{userDocId}/reminders/{reminderId}": {
-      "schema": { "$ref": "#/entities/Reminder" },
-      "description": "User scheduled reminders and alarm history."
-    },
-    "/users/{userDocId}/workouts/{workoutId}": {
-      "schema": { "$ref": "#/entities/WorkoutEntry" },
-      "description": "User logged workout exercises with complete history."
-    },
-    "/users/{userDocId}/bodyMeasurements/{measurementId}": {
-      "schema": { "$ref": "#/entities/BodyMeasurement" },
-      "description": "User historical body part measurements."
-    },
-    "/users/{userDocId}/settings/breakDays": {
-      "schema": { "$ref": "#/entities/BreakDaySettings" },
-      "description": "User Sunday and monthly break-day settings."
-    },
-    "/users/{userDocId}/settings/preferences": {
+    "/users/{userId}/preferences/{prefId}": {
       "schema": { "$ref": "#/entities/UserPreferences" },
-      "description": "User theme, language, badge animation, and alarm tone settings."
+      "description": "User UI theme, language, badge animation, and alarm sound settings."
     },
-    "/users/{userDocId}/settings/migration": {
-      "schema": { "$ref": "#/entities/MigrationStatus" },
-      "description": "One-time local storage to Firestore migration status."
+    "/users/{userId}/breakSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/BreakSettings" },
+      "description": "Streak break protection settings for the user."
     },
-    "/users/{userDocId}/achievements/{achievementId}": {
+    "/users/{userId}/rankingStats/{statId}": {
+      "schema": { "$ref": "#/entities/RankingStats" },
+      "description": "Persisted rank points, streaks, and unlocked badge dates."
+    },
+    "/users/{userId}/habits/{habitId}": {
+      "schema": { "$ref": "#/entities/Habit" },
+      "description": "Daily habits owned by the user."
+    },
+    "/users/{userId}/completions/{habitId}": {
+      "schema": { "$ref": "#/entities/HabitCompletion" },
+      "description": "Per-habit date completion map owned by the user."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/Reminder" },
+      "description": "Alarms and scheduled reminders owned by the user."
+    },
+    "/users/{userId}/workouts/{workoutId}": {
+      "schema": { "$ref": "#/entities/Workout" },
+      "description": "Daily workout logs and exercise sets owned by the user."
+    },
+    "/users/{userId}/bodyMeasurements/{entryId}": {
+      "schema": { "$ref": "#/entities/BodyMeasurement" },
+      "description": "Body measurements history owned by the user."
+    },
+    "/users/{userId}/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/Goal" },
+      "description": "Personal goals owned by the user."
+    },
+    "/users/{userId}/achievements/{achievementId}": {
       "schema": { "$ref": "#/entities/Achievement" },
-      "description": "Permanent unlocked badges and achievements."
+      "description": "Unlocked milestones and rank achievements owned by the user."
     },
-    "/users/{userDocId}/activityLogs/{activityId}": {
-      "schema": { "$ref": "#/entities/ActivityLog" },
-      "description": "Immutable user activity logs without sensitive credentials."
+    "/users/{userId}/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityEntry" },
+      "description": "Activity history entries owned by the user."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII world leaderboard summary indexed by user ID."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Immutable client-side admin role allowlist indexed by Firebase Auth UID."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/FeedbackMessage" },
+      "description": "User feedback submissions readable by admins and writable by verified users."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppRelease" },
+      "description": "Global application release update configuration readable by verified users and managed by admins."
     }
   }
 }

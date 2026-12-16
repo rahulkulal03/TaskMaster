@@ -169,32 +169,16 @@ const USER_LOCAL_CACHE_KEYS = [
   'custom_ringtone_name',
 ];
 
-export async function clearLocalUserSessionCache(uid?: string): Promise<void> {
+export async function clearLocalUserSessionCache(_uid?: string): Promise<void> {
   if (typeof window !== 'undefined') {
     try {
       for (const key of USER_LOCAL_CACHE_KEYS) {
         window.localStorage.removeItem(key);
-      }
-      if (uid) {
-        window.localStorage.removeItem(`taskmaster_username_${uid}`);
-        window.localStorage.removeItem(`tm_offline_snapshot_v1_${uid}`);
-        window.localStorage.removeItem(`tm_offline_queue_v1_${uid}`);
-        window.localStorage.removeItem(`tm_user_doc_id_v1_${uid}`);
-        window.localStorage.removeItem(`taskmaster_goals_${uid}`);
-        window.localStorage.removeItem(`taskmaster_activity_${uid}`);
-        window.localStorage.removeItem(`taskmaster_achievements_${uid}`);
       }
       window.sessionStorage.removeItem('taskmaster_signup_prefill_email');
       window.sessionStorage.removeItem('taskmaster_signup_success_msg');
     } catch {
       // Ignore storage cleanup errors
     }
-  }
-  if (uid) {
-    await Promise.all([
-      removeBackupKey(`tm_offline_snapshot_v1_${uid}`),
-      removeBackupKey(`tm_offline_queue_v1_${uid}`),
-      removeBackupKey(`tm_user_doc_id_v1_${uid}`),
-    ]);
   }
 }

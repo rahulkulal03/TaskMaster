@@ -13,56 +13,151 @@ export const stopAllAlarmSounds = () => {
   activeAudioInstances.clear();
 };
 
+let audioUnlocked = false;
+export const unlockAudioContext = async (): Promise<boolean> => {
+  if (typeof window === 'undefined') return false;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return false;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => undefined);
+    }
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    source.start(0);
+    audioUnlocked = true;
+    window.setTimeout(() => {
+      try {
+        void ctx.close();
+      } catch {
+        // Ignore close error
+      }
+    }, 150);
+    return audioUnlocked;
+  } catch {
+    return audioUnlocked;
+  }
+};
+
+const AUDIO_DB_NAME = 'TaskMasterAudioDB';
+const AUDIO_DB_VERSION = 2;
+const AUDIO_STORE_NAME = 'audio';
+
+function openAudioDb(): Promise<IDBDatabase | null> {
+  if (typeof window === 'undefined' || !('indexedDB' in window)) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    try {
+      const request = window.indexedDB.open(AUDIO_DB_NAME, AUDIO_DB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(AUDIO_STORE_NAME)) {
+          db.createObjectStore(AUDIO_STORE_NAME);
+        }
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(AUDIO_STORE_NAME)) {
+          try {
+            db.close();
+          } catch {
+            // ignore close error
+          }
+          resolve(null);
+          return;
+        }
+        resolve(db);
+      };
+      request.onerror = () => resolve(null);
+      request.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 export const getCustomRingtone = async (): Promise<string | null> => {
   const local = localStorage.getItem('custom_ringtone');
   if (local) return local;
 
+  const db = await openAudioDb();
+  if (!db) return null;
+
   return new Promise((resolve) => {
     try {
-      const request = indexedDB.open('TaskMasterAudioDB', 1);
-      request.onupgradeneeded = () => {
-        request.result.createObjectStore('audio');
+      const tx = db.transaction(AUDIO_STORE_NAME, 'readonly');
+      const store = tx.objectStore(AUDIO_STORE_NAME);
+      const getReq = store.get('custom_ringtone');
+      getReq.onsuccess = () => resolve(getReq.result || null);
+      getReq.onerror = () => resolve(null);
+      tx.oncomplete = () => {
+        try {
+          db.close();
+        } catch {}
       };
-      request.onsuccess = () => {
-        const db = request.result;
-        const tx = db.transaction('audio', 'readonly');
-        const store = tx.objectStore('audio');
-        const getReq = store.get('custom_ringtone');
-        getReq.onsuccess = () => resolve(getReq.result || null);
-        getReq.onerror = () => resolve(null);
+      tx.onerror = () => {
+        try {
+          db.close();
+        } catch {}
+        resolve(null);
       };
-      request.onerror = () => resolve(null);
     } catch {
+      try {
+        db.close();
+      } catch {}
       resolve(null);
     }
   });
 };
 
 export const saveCustomRingtone = async (dataUrl: string, name: string): Promise<boolean> => {
+  let savedToLocal = false;
   try {
     localStorage.setItem('custom_ringtone', dataUrl);
+    savedToLocal = true;
   } catch {
     console.warn('localStorage full for custom sound, will store in IndexedDB');
   }
-  localStorage.setItem('custom_ringtone_name', name);
+  try {
+    localStorage.setItem('custom_ringtone_name', name);
+  } catch {
+    // ignore storage quota errors for metadata
+  }
+
+  const db = await openAudioDb();
+  if (!db) return savedToLocal;
 
   return new Promise((resolve) => {
     try {
-      const request = indexedDB.open('TaskMasterAudioDB', 1);
-      request.onupgradeneeded = () => {
-        request.result.createObjectStore('audio');
+      const tx = db.transaction(AUDIO_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(AUDIO_STORE_NAME);
+      store.put(dataUrl, 'custom_ringtone');
+      tx.oncomplete = () => {
+        try {
+          db.close();
+        } catch {}
+        resolve(true);
       };
-      request.onsuccess = () => {
-        const db = request.result;
-        const tx = db.transaction('audio', 'readwrite');
-        const store = tx.objectStore('audio');
-        store.put(dataUrl, 'custom_ringtone');
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
+      tx.onerror = () => {
+        try {
+          db.close();
+        } catch {}
+        resolve(savedToLocal);
       };
-      request.onerror = () => resolve(false);
     } catch {
-      resolve(false);
+      try {
+        db.close();
+      } catch {}
+      resolve(savedToLocal);
     }
   });
 };
@@ -71,14 +166,33 @@ export const deleteCustomRingtone = async (): Promise<void> => {
   localStorage.removeItem('custom_ringtone');
   localStorage.removeItem('custom_ringtone_name');
   localStorage.removeItem('custom_ringtone_duration');
-  try {
-    const request = indexedDB.open('TaskMasterAudioDB', 1);
-    request.onsuccess = () => {
-      const db = request.result;
-      const tx = db.transaction('audio', 'readwrite');
-      tx.objectStore('audio').delete('custom_ringtone');
-    };
-  } catch {}
+
+  const db = await openAudioDb();
+  if (!db) return;
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(AUDIO_STORE_NAME, 'readwrite');
+      tx.objectStore(AUDIO_STORE_NAME).delete('custom_ringtone');
+      tx.oncomplete = () => {
+        try {
+          db.close();
+        } catch {}
+        resolve();
+      };
+      tx.onerror = () => {
+        try {
+          db.close();
+        } catch {}
+        resolve();
+      };
+    } catch {
+      try {
+        db.close();
+      } catch {}
+      resolve();
+    }
+  });
 };
 
 export const playAlarmSound = (

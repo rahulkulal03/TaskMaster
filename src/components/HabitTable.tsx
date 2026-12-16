@@ -425,7 +425,7 @@ export function HabitTable({
           <div className="absolute inset-0" onClick={() => setIsAddModalOpen(false)} />
           <form
             onSubmit={handleConfirmAdd}
-            className={`relative w-full max-w-sm rounded-2xl border p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-150 ${
+            className={`relative w-full max-w-sm max-h-[90dvh] overflow-y-auto custom-scrollbar rounded-2xl border p-4 sm:p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-150 ${
               isDark ? 'bg-[#131D33] border-blue-900/50 text-white' : 'bg-white border-neutral-200 text-neutral-900'
             }`}
           >
@@ -437,7 +437,7 @@ export function HabitTable({
                 type="button"
                 onClick={() => setIsAddModalOpen(false)}
                 aria-label="Close"
-                className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                   isDark ? 'text-neutral-400 hover:text-white hover:bg-white/10' : 'text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100'
                 }`}
               >
@@ -542,7 +542,7 @@ export function HabitTable({
         >
           <div className="absolute inset-0" onClick={() => setPendingDeleteTask(null)} />
           <div
-            className={`relative w-full max-w-sm rounded-2xl border p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-150 ${
+            className={`relative w-full max-w-sm max-h-[90dvh] overflow-y-auto custom-scrollbar rounded-2xl border p-4 sm:p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-150 ${
               isDark ? 'bg-[#131D33] border-rose-500/35 text-white' : 'bg-white border-neutral-200 text-neutral-900'
             }`}
           >
@@ -559,7 +559,7 @@ export function HabitTable({
                 type="button"
                 onClick={() => setPendingDeleteTask(null)}
                 aria-label="Close"
-                className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                   isDark ? 'text-neutral-400 hover:text-white hover:bg-white/10' : 'text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100'
                 }`}
               >
@@ -638,7 +638,7 @@ export function HabitTable({
         <table className="w-full text-sm text-left border-collapse select-none mb-1">
           <thead className={`ht-thead text-xs border-b sticky top-0 z-30 transition-colors duration-300 ${isDark ? 'text-blue-200/70 border-blue-900/30 bg-[#0B1120]' : 'text-neutral-500 border-neutral-200 bg-neutral-50'}`}>
             <tr>
-              <th className={`ht-sticky px-4 py-3 font-medium min-w-[120px] sticky left-0 z-40 border-r shadow-[2px_0_5px_-2px_rgba(0,0,0,0.3)] transition-colors duration-300 ${isDark ? 'bg-[#0B1120] border-blue-900/30 text-white' : 'bg-neutral-50 border-neutral-200'}`}>{t(language, 'home.task_name')}</th>
+              <th className={`ht-sticky px-2.5 sm:px-4 py-3 font-medium min-w-[132px] max-w-[162px] sm:max-w-[230px] sticky left-0 z-40 border-r shadow-[2px_0_5px_-2px_rgba(0,0,0,0.3)] transition-colors duration-300 ${isDark ? 'bg-[#0B1120] border-blue-900/30 text-white' : 'bg-neutral-50 border-neutral-200'}`}>{t(language, 'home.task_name')}</th>
               {dates.map((date, dateIdx) => {
                 const isCurrent = isToday(date);
                 const dateStr = format(date, 'yyyy-MM-dd');
@@ -684,7 +684,7 @@ export function HabitTable({
           <tbody className={`divide-y transition-colors duration-300 ${isDark ? 'divide-blue-900/25' : 'divide-neutral-200'}`}>
             {orderedTasks.map(task => (
               <tr key={task.id} id={`task-${task.id}`} className={`transition-colors group ${isDark ? 'hover:bg-blue-950/20' : 'hover:bg-neutral-100'}`}>
-                <td className={`ht-sticky px-4 py-3 border-r sticky left-0 z-10 transition-colors shadow-[2px_0_5px_-2px_rgba(0,0,0,0.3)] ${isDark ? 'bg-[#0B1120] group-hover:bg-[#111A2E] border-blue-900/30' : 'bg-white group-hover:bg-neutral-100 border-neutral-200'}`}>
+                <td className={`ht-sticky px-2.5 sm:px-4 py-2.5 sm:py-3 min-w-[132px] max-w-[162px] sm:max-w-[230px] border-r sticky left-0 z-10 transition-colors shadow-[2px_0_5px_-2px_rgba(0,0,0,0.3)] ${isDark ? 'bg-[#0B1120] group-hover:bg-[#111A2E] border-blue-900/30' : 'bg-white group-hover:bg-neutral-100 border-neutral-200'}`}>
                   {task.isStarred && (
                     <span
                       title="Starred mandatory task (cannot be edited once added)"
@@ -693,7 +693,7 @@ export function HabitTable({
                       <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
                     </span>
                   )}
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-1 sm:gap-2">
                     {editingId === task.id ? (
                       <input
                         ref={editInputRef}
@@ -705,15 +705,27 @@ export function HabitTable({
                         className={`border rounded px-2 py-1 text-sm w-full outline-none focus:border-blue-400 transition-colors ${isDark ? 'bg-[#131D33] border-blue-900 text-white' : 'bg-white border-neutral-300 text-neutral-900'}`}
                       />
                     ) : (
-                      <span className={`font-medium truncate max-w-[100px] transition-colors ${isDark ? 'text-neutral-200' : 'text-neutral-800'}`} title={translateTerm(language, task.title)}>
+                      <span className={`font-medium truncate flex-1 min-w-0 transition-colors ${isDark ? 'text-neutral-200' : 'text-neutral-800'}`} title={translateTerm(language, task.title)}>
                         {translateTerm(language, task.title)}
                       </span>
                     )}
-                    <div className="flex items-center gap-2 transition-opacity shrink-0">
-                      <button onClick={() => setEditingId(task.id)} className={`text-neutral-500 cursor-pointer ${isDark ? 'hover:text-blue-300' : 'hover:text-blue-600'}`} title={t(language, 'profile.edit') || 'Edit'}>
+                    <div className="flex items-center gap-0.5 sm:gap-1 transition-opacity shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(task.id)}
+                        className={`min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-neutral-500 cursor-pointer transition-colors ${isDark ? 'hover:text-blue-300 hover:bg-white/5' : 'hover:text-blue-600 hover:bg-neutral-200/70'}`}
+                        title={t(language, 'profile.edit') || 'Edit'}
+                        aria-label={t(language, 'profile.edit') || 'Edit'}
+                      >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
-                      <button onClick={() => setPendingDeleteTask(task)} className="text-neutral-500 hover:text-red-400 cursor-pointer" title={t(language, 'delete') || 'Delete'}>
+                      <button
+                        type="button"
+                        onClick={() => setPendingDeleteTask(task)}
+                        className={`min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-neutral-500 hover:text-red-400 cursor-pointer transition-colors ${isDark ? 'hover:bg-white/5' : 'hover:bg-rose-50'}`}
+                        title={t(language, 'delete') || 'Delete'}
+                        aria-label={t(language, 'delete') || 'Delete'}
+                      >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -735,7 +747,7 @@ export function HabitTable({
                           ? "Only today's tasks can be ticked"
                           : undefined
                       }
-                      className={`px-1 py-3 text-center border-r last:border-0 transition-colors duration-300 ${
+                      className={`px-1 py-2.5 sm:py-3 text-center border-r last:border-0 transition-colors duration-300 ${
                         isDark ? 'border-blue-900/25' : 'border-neutral-200'
                       } ${!isDragging && isLockedDay ? 'cursor-not-allowed' : ''}`}
                     >
@@ -746,7 +758,7 @@ export function HabitTable({
                         onClick={() => {
                           if (!isLockedDay) onToggle(task.id, dateStr);
                         }}
-                        className={`w-8 h-8 rounded-md flex items-center justify-center mx-auto transition-all duration-300 ${
+                        className={`w-9 h-9 sm:w-8 sm:h-8 rounded-lg sm:rounded-md flex items-center justify-center mx-auto transition-all duration-300 ${
                           isLockedDay ? 'pointer-events-none' : 'cursor-pointer'
                         } ${
                           dateIsBreak

@@ -65,6 +65,14 @@ export interface Workout {
   completed?: boolean;
 }
 
+export interface ExercisePR {
+  exerciseId: string;
+  exerciseName: string;
+  weight: number;
+  reps: number;
+  updatedAt: string;
+}
+
 export interface BodyMeasurementEntry {
   id: string;
   date: string; // YYYY-MM-DD
@@ -130,6 +138,17 @@ export interface ActivityLogItem {
   date: string; // YYYY-MM-DD
   metadata?: Record<string, string | number | boolean>;
   createdAt: string;
+}
+
+export interface LeaderboardEntry {
+  uid: string;
+  username: string;
+  currentRank: string;
+  rankPoints: number;
+  currentStreak: number;
+  longestStreak: number;
+  unlockedBadgeCount: number;
+  updatedAt?: string;
 }
 
 export interface ToastMessage {

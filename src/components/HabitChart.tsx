@@ -214,16 +214,16 @@ export function HabitChart({
   };
 
   return (
-    <div className={`w-full max-w-lg mx-auto rounded-[28px] border shadow-2xl p-5 sm:p-6 flex flex-col transition-all duration-300 select-none ${
+    <div className={`w-full max-w-lg mx-auto rounded-[28px] border shadow-2xl p-4 sm:p-6 flex flex-col transition-all duration-300 select-none ${
       isDark ? 'bg-[#0B132B] border-blue-900/40 text-white' : 'bg-white border-neutral-200 text-neutral-900'
     }`}>
       {/* Header */}
-      <div className="flex justify-between items-start mb-6">
-        <div>
-          <span className={`text-xs font-bold uppercase tracking-widest block ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>
+      <div className="flex justify-between items-start gap-2 mb-5 sm:mb-6">
+        <div className="min-w-0">
+          <span className={`text-[11px] sm:text-xs font-bold uppercase tracking-widest block truncate ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>
             {translateTerm(language, 'ANALYTICS & CONSISTENCY')}
           </span>
-          <h2 className={`text-2xl font-bold mt-1 tracking-tight ${isDark ? 'text-white' : 'text-neutral-900'}`}>
+          <h2 className={`text-xl sm:text-2xl font-bold mt-1 tracking-tight ${isDark ? 'text-white' : 'text-neutral-900'}`}>
             {viewMode === '7days' ? translateTerm(language, 'Habits Overview') : translateTerm(language, 'Monthly Overview')}
           </h2>
         </div>
@@ -263,50 +263,50 @@ export function HabitChart({
       </div>
 
       {/* 3 Metric Cards */}
-      <div className="grid grid-cols-3 gap-2.5 sm:gap-3 mb-6">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-5 sm:mb-6">
         {/* Card 1: Day Streak */}
-        <div className={`p-3.5 sm:p-4 rounded-2xl border text-center flex flex-col items-center justify-center transition-all ${
+        <div className={`p-2.5 sm:p-4 rounded-2xl border text-center flex flex-col items-center justify-center transition-all min-w-0 ${
           isDark ? 'bg-[#121B30] border-blue-900/30 shadow-md' : 'bg-neutral-50 border-neutral-200 shadow-sm'
         }`}>
           <div className={`mb-1.5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>
-            <Flame className="w-6 h-6 stroke-[2.2]" />
+            <Flame className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
           </div>
-          <span className={`text-2xl font-black tracking-tight ${isDark ? 'text-white' : 'text-neutral-900'}`}>
+          <span className={`text-xl sm:text-2xl font-black tracking-tight ${isDark ? 'text-white' : 'text-neutral-900'}`}>
             {stats.streak}
           </span>
-          <span className={`text-[10px] font-bold uppercase tracking-wider mt-1 whitespace-nowrap ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+          <span className={`text-[9px] sm:text-[10px] font-bold uppercase tracking-wider mt-1 truncate max-w-full ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
             {translateTerm(language, 'DAY STREAK')}
           </span>
         </div>
 
         {/* Card 2: Today's Rate / Month's Rate */}
-        <div className={`p-3.5 sm:p-4 rounded-2xl border text-center flex flex-col items-center justify-center transition-all ${
+        <div className={`p-2.5 sm:p-4 rounded-2xl border text-center flex flex-col items-center justify-center transition-all min-w-0 ${
           isDark ? 'bg-[#121B30] border-blue-900/30 shadow-md' : 'bg-neutral-50 border-neutral-200 shadow-sm'
         }`}>
           <div className={`mb-1.5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>
-            <CheckCircle2 className="w-6 h-6 stroke-[2.2]" />
+            <CheckCircle2 className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
           </div>
-          <span className={`text-2xl font-black tracking-tight ${isDark ? 'text-white' : 'text-neutral-900'}`}>
+          <span className={`text-xl sm:text-2xl font-black tracking-tight ${isDark ? 'text-white' : 'text-neutral-900'}`}>
             {viewMode === '7days' ? `${stats.todayRate}%` : `${stats.monthRate}%`}
           </span>
-          <span className={`text-[10px] font-bold uppercase tracking-wider mt-1 whitespace-nowrap ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+          <span className={`text-[9px] sm:text-[10px] font-bold uppercase tracking-wider mt-1 truncate max-w-full ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
             {viewMode === '7days' ? translateTerm(language, "TODAY'S RATE") : translateTerm(language, "MONTH'S RATE")}
           </span>
         </div>
 
         {/* Card 3: Completed */}
-        <div className={`p-3.5 sm:p-4 rounded-2xl border text-center flex flex-col items-center justify-center transition-all ${
+        <div className={`p-2.5 sm:p-4 rounded-2xl border text-center flex flex-col items-center justify-center transition-all min-w-0 ${
           isDark ? 'bg-[#121B30] border-blue-900/30 shadow-md' : 'bg-neutral-50 border-neutral-200 shadow-sm'
         }`}>
           <div className={`mb-1.5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>
-            <Award className="w-6 h-6 stroke-[2.2]" />
+            <Award className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
           </div>
-          <span className={`text-2xl font-black tracking-tight ${isDark ? 'text-white' : 'text-neutral-900'}`}>
+          <span className={`text-xl sm:text-2xl font-black tracking-tight ${isDark ? 'text-white' : 'text-neutral-900'}`}>
             {viewMode === '7days' 
               ? `${stats.todayCompleted}/${stats.todayTotal}` 
               : `${stats.monthCompleted}/${stats.monthTotalPossible}`}
           </span>
-          <span className={`text-[10px] font-bold uppercase tracking-wider mt-1 whitespace-nowrap ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+          <span className={`text-[9px] sm:text-[10px] font-bold uppercase tracking-wider mt-1 truncate max-w-full ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
             {translateTerm(language, 'COMPLETED')}
           </span>
         </div>
@@ -332,21 +332,21 @@ export function HabitChart({
           </div>
 
           {/* 7 Vertical Capsule Bars */}
-          <div className="grid grid-cols-7 gap-2 sm:gap-2.5 items-end justify-items-center h-44 pb-2">
+          <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5 items-end justify-items-center h-44 pb-2">
             {past7Days.map(item => {
               const hasActivity = item.rate > 0;
 
               return (
-                <div key={item.dateStr} className="flex flex-col items-center justify-end h-full w-full">
+                <div key={item.dateStr} className="flex flex-col items-center justify-end h-full w-full min-w-0">
                   {/* Percentage label on top */}
-                  <span className={`text-[11px] font-bold mb-2 transition-colors ${
+                  <span className={`text-[10px] sm:text-[11px] font-bold mb-2 transition-colors ${
                     hasActivity ? (isDark ? 'text-white' : 'text-neutral-900') : (isDark ? 'text-slate-500' : 'text-slate-400')
                   }`}>
                     {item.rate}%
                   </span>
 
                   {/* Capsule Track */}
-                  <div className={`w-9 sm:w-10 h-28 rounded-xl relative overflow-hidden flex flex-col justify-end p-0.5 transition-colors ${
+                  <div className={`w-full max-w-[36px] sm:max-w-[40px] h-28 rounded-xl relative overflow-hidden flex flex-col justify-end p-0.5 transition-colors ${
                     isDark ? 'bg-[#10182C]' : 'bg-neutral-100'
                   }`}>
                     {hasActivity ? (

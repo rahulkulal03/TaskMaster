@@ -1,12 +1,20 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   MAIN_BODY_PARTS, 
   MainBodyPart, 
   EXERCISE_DB, 
   Exercise
 } from "../data/exercises";
-import { BodyMeasurementEntry, Workout, WorkoutExercise } from '../types';
-import { createDocId } from '../services/firestore/common';
+import { BodyMeasurementEntry, ExercisePR, Workout, WorkoutExercise } from '../types';
+import { createDocId } from '../services/localSync';
+import {
+  clearExercisePRInWorkouts,
+  getExercisePRMap,
+  isPRBeats,
+  isPRStorageWorkout,
+  lookupExercisePR,
+  upsertExercisePRInWorkouts,
+} from '../utils/exercisePRs';
 import { 
   Trash2, 
   Dumbbell, 
@@ -27,7 +35,7 @@ import {
   Info,
   Lightbulb,
   LayoutGrid,
-  Play
+  Trophy
 } from 'lucide-react';
 import { YogaIcon } from './icons/YogaIcon';
 import { BodyMeasurementsModal } from './BodyMeasurementsModal';
@@ -46,6 +54,17 @@ interface WorkoutTrackerProps {
   onToday?: () => void;
   bodyMeasurements?: BodyMeasurementEntry[];
   onSaveBodyMeasurement?: (entry: BodyMeasurementEntry) => Promise<void> | void;
+  onRefreshBodyMeasurements?: () => Promise<void> | void;
+  profileWeight?: string;
+  profileWeightUnit?: 'kg' | 'lbs';
+  profileHeight?: string;
+  profileHeightUnit?: 'cm' | 'ft';
+  onSyncProfileMetrics?: (updates: {
+    weight?: string;
+    weightUnit?: 'kg' | 'lbs';
+    height?: string;
+    heightUnit?: 'cm' | 'ft';
+  }) => void;
   onLogExercise?: (
     date: string,
     exercise: WorkoutExercise,
@@ -64,6 +83,11 @@ interface WorkoutTrackerProps {
     exerciseName: string
   ) => Promise<void> | void;
   onClearDayWorkout?: (date: string, workoutIds: string[]) => Promise<void> | void;
+  onSaveExercisePR?: (
+    exerciseName: string,
+    weight: number,
+    reps: number
+  ) => Promise<void> | void;
 }
 
 export function WorkoutTracker({ 
@@ -77,10 +101,17 @@ export function WorkoutTracker({
   onToday,
   bodyMeasurements,
   onSaveBodyMeasurement,
+  onRefreshBodyMeasurements,
+  profileWeight,
+  profileWeightUnit,
+  profileHeight,
+  profileHeightUnit,
+  onSyncProfileMetrics,
   onLogExercise,
   onToggleExercise,
   onDeleteExercise,
   onClearDayWorkout,
+  onSaveExercisePR,
 }: WorkoutTrackerProps) {
   const [localMonth, setLocalMonth] = useState(new Date());
   const activeMonth = currentMonth || localMonth;
@@ -101,6 +132,20 @@ export function WorkoutTracker({
   const [logWeight, setLogWeight] = useState(0);
   const [justLoggedId, setJustLoggedId] = useState<string | null>(null);
 
+  // Exercise Personal Record (PR) modal state
+  const [prModalExercise, setPrModalExercise] = useState<{
+    id: string;
+    name: string;
+    category: string;
+    image?: string;
+    videoUrl?: string;
+    gifUrl?: string;
+    defaultReps?: number;
+  } | null>(null);
+  const [prWeightInput, setPrWeightInput] = useState<string>('');
+  const [prRepsInput, setPrRepsInput] = useState<string>('');
+  const [prError, setPrError] = useState<string | null>(null);
+
   // Exercise how-to instructions & animated GIF modal state
   const [infoModalExercise, setInfoModalExercise] = useState<Exercise | null>(null);
 
@@ -111,6 +156,93 @@ export function WorkoutTracker({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const gridScrollPosRef = useRef<number>(0);
   const shouldRestoreGridScrollRef = useRef<boolean>(false);
+
+  const subPartScrollRef = useRef<HTMLDivElement>(null);
+  const [subPartCanScroll, setSubPartCanScroll] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
+  const isDraggingSubPartsRef = useRef(false);
+  const subPartDragStartXRef = useRef(0);
+  const subPartDragScrollLeftRef = useRef(0);
+  const subPartDidDragRef = useRef(false);
+
+  const updateSubPartScrollButtons = () => {
+    const el = subPartScrollRef.current;
+    if (!el) {
+      setSubPartCanScroll({ left: false, right: false });
+      return;
+    }
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setSubPartCanScroll(prev => (prev.left === left && prev.right === right ? prev : { left, right }));
+  };
+
+  const slideSubParts = (direction: 'left' | 'right') => {
+    const el = subPartScrollRef.current;
+    if (!el) return;
+    el.scrollBy({ left: direction === 'left' ? -180 : 180, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isDraggingSubPartsRef.current || !subPartScrollRef.current) return;
+      const dx = e.pageX - subPartDragStartXRef.current;
+      if (Math.abs(dx) > 5) {
+        subPartDidDragRef.current = true;
+      }
+      subPartScrollRef.current.scrollLeft = subPartDragScrollLeftRef.current - dx;
+      updateSubPartScrollButtons();
+    };
+
+    const handleMouseUp = () => {
+      if (!isDraggingSubPartsRef.current) return;
+      isDraggingSubPartsRef.current = false;
+      setTimeout(() => {
+        subPartDidDragRef.current = false;
+      }, 0);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (viewMode !== 'drilldown' || !selectedCategory) return;
+    const el = subPartScrollRef.current;
+    if (el) el.scrollLeft = 0;
+
+    updateSubPartScrollButtons();
+    const rafId = requestAnimationFrame(updateSubPartScrollButtons);
+    const timerId = window.setTimeout(updateSubPartScrollButtons, 220);
+
+    const handleWheel = (e: WheelEvent) => {
+      if (!el || el.scrollWidth <= el.clientWidth) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+        updateSubPartScrollButtons();
+      }
+    };
+
+    let observer: ResizeObserver | null = null;
+    if (el) {
+      el.addEventListener('wheel', handleWheel, { passive: false });
+      if (typeof ResizeObserver !== 'undefined') {
+        observer = new ResizeObserver(updateSubPartScrollButtons);
+        observer.observe(el);
+      }
+    }
+    window.addEventListener('resize', updateSubPartScrollButtons);
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+      el?.removeEventListener('wheel', handleWheel);
+      observer?.disconnect();
+      window.removeEventListener('resize', updateSubPartScrollButtons);
+    };
+  }, [viewMode, selectedCategory, language]);
 
   const scrollToTop = () => {
     if (scrollContainerRef.current) {
@@ -133,16 +265,11 @@ export function WorkoutTracker({
   }, [viewMode, selectedCategory]);
 
   const handleClearTodayWorkout = () => {
-    if (!todayWorkout) return;
-    const removedIds = todayWorkout.exercises.map(e => e.id);
-    setWorkouts(prev => prev.map(w => {
-      if (w.id === todayWorkout.id) {
-        return { ...w, exercises: [] };
-      }
-      return w;
-    }));
+    if (todayWorkouts.length === 0) return;
+    const removedIds = todayExerciseItems.map(item => item.exercise.id);
+    setWorkouts(prev => prev.map(w => (w.date === today ? { ...w, exercises: [] } : w)));
     if (onClearDayWorkout && removedIds.length > 0) {
-      void onClearDayWorkout(todayWorkout.date, removedIds);
+      void onClearDayWorkout(today, removedIds);
     }
   };
 
@@ -189,15 +316,90 @@ export function WorkoutTracker({
   };
 
   const today = format(new Date(), 'yyyy-MM-dd');
-  const todayWorkout = workouts.find(w => w.date === today);
+  const todayWorkouts = workouts.filter(w => !isPRStorageWorkout(w) && w.date === today);
+  const todayWorkout = todayWorkouts[0];
+  const todayExerciseItems = todayWorkouts.flatMap(w =>
+    (w.exercises || []).map(exercise => ({ workoutId: w.id, exercise }))
+  );
 
-  const ensureTodayWorkout = () => {
-    if (!todayWorkout) {
-      const newWorkout: Workout = { id: Date.now().toString(), date: today, exercises: [] };
-      setWorkouts([...workouts, newWorkout]);
-      return newWorkout;
+  const exercisePRMap = useMemo(() => getExercisePRMap(workouts), [workouts]);
+  const getPRForExercise = (exerciseId?: string, exerciseName?: string): ExercisePR | null =>
+    lookupExercisePR(exercisePRMap, exerciseId, exerciseName);
+
+  const handleOpenPRModal = (exercise: {
+    id: string;
+    name: string;
+    category: string;
+    image?: string;
+    videoUrl?: string;
+    gifUrl?: string;
+    defaultReps?: number;
+  }) => {
+    const dbMatch = EXERCISE_DB.find(
+      ex => ex.id === exercise.id || ex.name.toLowerCase() === exercise.name.toLowerCase()
+    );
+    const resolvedId = dbMatch?.id || exercise.id;
+    const existingPR = getPRForExercise(resolvedId, exercise.name);
+
+    setPrModalExercise({
+      id: resolvedId,
+      name: exercise.name,
+      category: exercise.category,
+      image: exercise.image || dbMatch?.image,
+      videoUrl: exercise.videoUrl || dbMatch?.videoUrl,
+      gifUrl: exercise.gifUrl || dbMatch?.gifUrl,
+      defaultReps: exercise.defaultReps || dbMatch?.defaultReps || 10,
+    });
+    setPrWeightInput(existingPR ? String(existingPR.weight) : '');
+    setPrRepsInput(existingPR ? String(existingPR.reps) : String(exercise.defaultReps || dbMatch?.defaultReps || 1));
+    setPrError(null);
+  };
+
+  const handleSavePR = () => {
+    if (!prModalExercise) return;
+    const trimmedWeight = prWeightInput.trim();
+    const parsedWeight = trimmedWeight === '' ? 0 : parseFloat(trimmedWeight);
+    const parsedReps = parseInt(prRepsInput.trim(), 10);
+
+    if (!Number.isFinite(parsedWeight) || parsedWeight < 0) {
+      setPrError('Please enter a valid highest weight (0 or more).');
+      return;
     }
-    return todayWorkout;
+    if (!Number.isFinite(parsedReps) || parsedReps < 1) {
+      setPrError('Please enter how many reps (at least 1).');
+      return;
+    }
+
+    const cleanWeight = Math.round(parsedWeight * 100) / 100;
+    const cleanReps = Math.round(parsedReps);
+    const prRecord: ExercisePR = {
+      exerciseId: prModalExercise.id,
+      exerciseName: prModalExercise.name,
+      weight: cleanWeight,
+      reps: cleanReps,
+      updatedAt: today,
+    };
+
+    setWorkouts(prev => upsertExercisePRInWorkouts(prev, prRecord, prModalExercise.category));
+    if (onSaveExercisePR) {
+      void onSaveExercisePR(prModalExercise.name, cleanWeight, cleanReps);
+    }
+    setPrModalExercise(null);
+    setPrError(null);
+  };
+
+  const handleClearPR = () => {
+    if (!prModalExercise) return;
+    setWorkouts(prev =>
+      clearExercisePRInWorkouts(
+        prev,
+        prModalExercise.id,
+        prModalExercise.name,
+        prModalExercise.category
+      )
+    );
+    setPrModalExercise(null);
+    setPrError(null);
   };
 
   const handleSelectCategory = (category: MainBodyPart) => {
@@ -219,45 +421,49 @@ export function WorkoutTracker({
 
   const handleOpenLogModal = (exercise: Exercise) => {
     setActiveExerciseToLog(exercise);
-    setLogSets(exercise.defaultSets || 3);
-    setLogReps(exercise.defaultReps || 10);
-    setLogWeight(0);
+    const existingItem = todayExerciseItems.find(
+      item => item.exercise.name.toLowerCase() === exercise.name.toLowerCase()
+    );
+    setLogSets(existingItem ? existingItem.exercise.sets : (exercise.defaultSets || 3));
+    setLogReps(existingItem ? existingItem.exercise.reps : (exercise.defaultReps || 10));
+    setLogWeight(existingItem ? (existingItem.exercise.weight ?? 0) : 0);
   };
 
   const isExerciseLogged = (exercise: Exercise) => {
-    if (!todayWorkout || !todayWorkout.exercises) return false;
-    return todayWorkout.exercises.some(e => e.name.toLowerCase() === exercise.name.toLowerCase());
+    if (todayExerciseItems.length === 0) return false;
+    return todayExerciseItems.some(item => item.exercise.name.toLowerCase() === exercise.name.toLowerCase());
   };
 
   const handleConfirmLogExercise = (exercise: Exercise, customSets?: number, customReps?: number, customWeight?: number) => {
-    const targetWorkout = ensureTodayWorkout();
     const sets = customSets !== undefined ? customSets : logSets;
     const reps = customReps !== undefined ? customReps : logReps;
     const weight = customWeight !== undefined ? customWeight : logWeight;
 
-    // Check if exercise is already logged
-    const existingIndex = targetWorkout.exercises.findIndex(
-      e => e.name.toLowerCase() === exercise.name.toLowerCase()
+    const existingItem = todayExerciseItems.find(
+      item => item.exercise.name.toLowerCase() === exercise.name.toLowerCase()
     );
+
+    const targetWorkout: Workout = existingItem
+      ? workouts.find(w => w.id === existingItem.workoutId) || todayWorkout || { id: `wrk_${today}`, date: today, exercises: [] }
+      : todayWorkout || { id: `wrk_${today}`, date: today, exercises: [] };
 
     let updatedExercises: WorkoutExercise[];
     let loggedExercise: WorkoutExercise;
-    const isUpdate = existingIndex >= 0;
+    const isUpdate = Boolean(existingItem);
 
-    if (isUpdate) {
-      // Update existing entry without creating duplicate
+    if (existingItem) {
       loggedExercise = {
-        ...targetWorkout.exercises[existingIndex],
+        ...existingItem.exercise,
         sets,
         reps,
         weight,
       };
-      updatedExercises = targetWorkout.exercises.map((e, idx) =>
-        idx === existingIndex ? loggedExercise : e
+      updatedExercises = (targetWorkout.exercises || []).map(e =>
+        e.id === existingItem.exercise.id ? loggedExercise : e
       );
     } else {
       loggedExercise = {
-        id: createDocId('wrk'),
+        id: createDocId('ex'),
         name: exercise.name,
         category: exercise.category,
         image: exercise.image || undefined,
@@ -267,21 +473,27 @@ export function WorkoutTracker({
         weight,
         completed: false
       };
-      updatedExercises = [...targetWorkout.exercises, loggedExercise];
+      updatedExercises = [...(targetWorkout.exercises || []), loggedExercise];
     }
 
     const exists = workouts.some(w => w.id === targetWorkout.id);
-    let updatedWorkouts: Workout[];
+    let updatedWorkouts = exists
+      ? workouts.map(w => (w.id === targetWorkout.id ? { ...w, exercises: updatedExercises } : w))
+      : [...workouts, { ...targetWorkout, exercises: updatedExercises }];
 
-    if (exists) {
-      updatedWorkouts = workouts.map(w => {
-        if (w.id === targetWorkout.id) {
-          return { ...w, exercises: updatedExercises };
-        }
-        return w;
-      });
-    } else {
-      updatedWorkouts = [...workouts, { ...targetWorkout, exercises: updatedExercises }];
+    const currentPR = getPRForExercise(exercise.id, exercise.name);
+    if (weight > 0 && reps > 0 && isPRBeats(weight, reps, currentPR)) {
+      updatedWorkouts = upsertExercisePRInWorkouts(
+        updatedWorkouts,
+        {
+          exerciseId: exercise.id,
+          exerciseName: exercise.name,
+          weight,
+          reps,
+          updatedAt: today,
+        },
+        exercise.category
+      );
     }
 
     setWorkouts(updatedWorkouts);
@@ -337,39 +549,53 @@ export function WorkoutTracker({
     if (!selectedCategory) return [];
     
     const catName = selectedCategory.name.toUpperCase();
-    return EXERCISE_DB.filter(ex => {
-      const matchCat = ex.category.toUpperCase() === catName || 
-                       ex.mainBodyPart.toUpperCase() === catName ||
-                       (catName === 'ABDOMEN' && (ex.category === 'Core & Abs' || ex.mainBodyPart === 'Core & Abs' || ex.mainBodyPart.toUpperCase() === 'ABDOMEN')) ||
-                       (catName === 'LEGS' && (ex.category === 'Legs' || ex.mainBodyPart === 'Legs')) ||
-                       (catName === 'BACK' && (ex.category === 'Back' || ex.mainBodyPart === 'Back')) ||
-                       (catName === 'CHEST' && (ex.category === 'Chest' || ex.mainBodyPart === 'Chest')) ||
-                       (catName === 'BICEPS' && (ex.category === 'Biceps' || ex.mainBodyPart === 'Biceps' || ex.subPart.toLowerCase().includes('bicep'))) ||
-                       (catName === 'TRICEPS' && (ex.category === 'Triceps' || ex.mainBodyPart === 'Triceps' || ex.subPart.toLowerCase().includes('tricep'))) ||
-                       (catName === 'FOREARMS' && (ex.category === 'Forearms' || ex.mainBodyPart === 'Forearms' || ex.subPart.toLowerCase().includes('forearm'))) ||
-                       (catName === 'SHOULDER' && (ex.category === 'Shoulders' || ex.mainBodyPart === 'Shoulders' || ex.category === 'Shoulder')) ||
-                       (catName === 'CARDIO' && (ex.category === 'Cardio' || ex.mainBodyPart === 'Cardio' || ex.category === 'Full Body & Cardio')) ||
-                       (catName === 'CROSSFIT' && (ex.category === 'CrossFit' || ex.mainBodyPart === 'CrossFit' || ex.category === 'CROSSFIT')) ||
-                       (catName === 'KEGEL' && (ex.category === 'Kegel' || ex.mainBodyPart === 'Kegel' || ex.category === 'KEGEL')) ||
-                       (catName === 'YOGA' && (ex.category === 'Yoga' || ex.mainBodyPart === 'Yoga' || ex.category === 'YOGA')) ||
-                       (catName === 'FULL BODY' && (ex.category === 'Full Body' || ex.mainBodyPart === 'Full Body' || ex.category === 'FULL BODY')) ||
-                       (catName === 'HOME WORKOUT' && (ex.category === 'Home Workout' || ex.mainBodyPart === 'Home Workout' || ex.category === 'HOME WORKOUT'));
+    const matchesCatAndSub = (ex: Exercise, cat: string, sub: string) => {
+      const catUpper = cat.toUpperCase();
+      const matchCat = catUpper === catName ||
+        (catName === 'ABDOMEN' && (cat === 'Core & Abs' || catUpper === 'ABDOMEN')) ||
+        (catName === 'LEGS' && (cat === 'Legs' || catUpper === 'LEGS')) ||
+        (catName === 'BACK' && (cat === 'Back' || catUpper === 'BACK')) ||
+        (catName === 'CHEST' && (cat === 'Chest' || catUpper === 'CHEST')) ||
+        (catName === 'BICEPS' && (catUpper === 'BICEPS' || sub.toLowerCase().includes('bicep'))) ||
+        (catName === 'TRICEPS' && (catUpper === 'TRICEPS' || sub.toLowerCase().includes('tricep'))) ||
+        (catName === 'FOREARMS' && (catUpper === 'FOREARMS' || sub.toLowerCase().includes('forearm'))) ||
+        (catName === 'SHOULDER' && (cat === 'Shoulders' || catUpper === 'SHOULDER')) ||
+        (catName === 'CARDIO' && (catUpper === 'CARDIO' || cat === 'Full Body & Cardio')) ||
+        (catName === 'CROSSFIT' && catUpper === 'CROSSFIT') ||
+        (catName === 'KEGEL' && catUpper === 'KEGEL') ||
+        (catName === 'YOGA' && catUpper === 'YOGA') ||
+        (catName === 'FULL BODY' && catUpper === 'FULL BODY') ||
+        (catName === 'HOME WORKOUT' && catUpper === 'HOME WORKOUT');
 
-      const matchSub = selectedSubPart === 'All' || 
-                       ex.subPart.toLowerCase().includes(selectedSubPart.toLowerCase()) ||
-                       selectedSubPart.toLowerCase().includes(ex.subPart.toLowerCase()) ||
-                       ex.name.toLowerCase().includes(selectedSubPart.toLowerCase());
+      if (!matchCat) return false;
+
+      const selectedSubLower = selectedSubPart.toLowerCase();
+      const exSubLower = sub.toLowerCase();
+      return selectedSubPart === 'All' ||
+        exSubLower === selectedSubLower ||
+        (selectedSubLower !== 'traps' && exSubLower !== 'traps' && (
+          exSubLower.includes(selectedSubLower) ||
+          selectedSubLower.includes(exSubLower) ||
+          ex.name.toLowerCase().includes(selectedSubLower)
+        ));
+    };
+
+    return EXERCISE_DB.filter(ex => {
+      const matchCatSub =
+        matchesCatAndSub(ex, ex.category, ex.subPart) ||
+        matchesCatAndSub(ex, ex.mainBodyPart, ex.subPart) ||
+        (ex.additionalCategories?.some(t => matchesCatAndSub(ex, t.category, t.subPart)) ?? false);
 
       const matchSearch = !searchQuery || 
                           ex.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           ex.targetMuscles.some(m => m.toLowerCase().includes(searchQuery.toLowerCase()));
 
-      return matchCat && matchSub && matchSearch;
+      return matchCatSub && matchSearch;
     }).sort((a, b) => a.name.localeCompare(b.name));
   };
 
-  const todayExercisesCount = todayWorkout?.exercises.length || 0;
-  const completedTodayCount = todayWorkout?.exercises.filter(e => e.completed).length || 0;
+  const todayExercisesCount = todayExerciseItems.length;
+  const completedTodayCount = todayExerciseItems.filter(item => item.exercise.completed).length;
 
   return (
     <div className={`w-full flex-1 flex flex-col min-h-0 select-none transition-colors duration-300 bg-transparent ${
@@ -394,6 +620,7 @@ export function WorkoutTracker({
           ) : (
             <div className="flex items-center justify-center shrink-0">
               <button
+                data-tour="body-measurements-btn"
                 type="button"
                 onClick={() => {
                   setMeasurementHighlightPart(undefined);
@@ -582,7 +809,7 @@ export function WorkoutTracker({
               className="space-y-4 max-w-3xl mx-auto pb-3 sm:pb-4"
             >
               {/* Category Showcase Header Card */}
-              <div className={`p-6 sm:p-8 rounded-3xl border flex items-center justify-between gap-4 overflow-hidden relative transition-colors ${
+              <div className={`p-4 sm:p-8 rounded-3xl border flex items-center justify-between gap-3 sm:gap-4 overflow-hidden relative transition-colors ${
                 isDark ? 'bg-[#0D1527] border-blue-900/40 shadow-xl' : 'bg-white border-slate-200 shadow-md'
               }`}>
                 <div className="flex-1 min-w-0 z-10">
@@ -595,7 +822,7 @@ export function WorkoutTracker({
                       {translateTerm(language, 'Targeted Group')}
                     </span>
                   </div>
-                  <h3 className={`text-xl sm:text-2xl font-black tracking-wide ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                  <h3 className={`text-lg sm:text-2xl font-black tracking-wide truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
                     {translateTerm(language, selectedCategory.name)}
                   </h3>
                   <p className={`text-xs sm:text-sm mt-1 line-clamp-2 max-w-md ${isDark ? 'text-blue-200/90' : 'text-slate-600'}`}>
@@ -606,7 +833,7 @@ export function WorkoutTracker({
 
                 {/* 3D Anatomical Figure Showcase Image OR Yoga Vector Icon in Header */}
                 {selectedCategory.image ? (
-                  <div className={`w-36 sm:w-44 md:w-48 h-36 sm:h-44 md:h-48 shrink-0 relative flex items-center justify-center overflow-hidden p-1 sm:p-1.5 rounded-2xl border shadow-inner ${
+                  <div className={`w-28 h-28 sm:w-44 md:w-48 sm:h-44 md:h-48 shrink-0 relative flex items-center justify-center overflow-hidden p-1 sm:p-1.5 rounded-2xl border shadow-inner ${
                     isDark ? 'bg-[#0B1120]/60 border-blue-900/40' : 'bg-slate-100 border-slate-200'
                   }`}>
                     <img
@@ -627,9 +854,9 @@ export function WorkoutTracker({
                     />
                   </div>
                 ) : selectedCategory.id === 'yoga' ? (
-                  <div className="w-32 sm:w-40 h-32 sm:h-40 shrink-0 relative flex items-center justify-center">
-                    <div className="w-24 sm:w-32 h-24 sm:h-32 rounded-3xl bg-gradient-to-b from-blue-500/20 to-blue-500/5 border border-blue-500/30 flex items-center justify-center text-blue-400 shadow-lg">
-                      <YogaIcon className="w-14 sm:w-18 h-14 sm:h-18 text-blue-400" />
+                  <div className="w-24 h-24 sm:w-40 sm:h-40 shrink-0 relative flex items-center justify-center">
+                    <div className="w-20 h-20 sm:w-32 sm:h-32 rounded-3xl bg-gradient-to-b from-blue-500/20 to-blue-500/5 border border-blue-500/30 flex items-center justify-center text-blue-400 shadow-lg">
+                      <YogaIcon className="w-12 h-12 sm:w-18 sm:h-18 text-blue-400" />
                     </div>
                   </div>
                 ) : null}
@@ -637,40 +864,103 @@ export function WorkoutTracker({
 
               {/* Sub-Part Tabs Selector */}
               <div className="space-y-2">
-                <div className={`flex items-center gap-1.5 text-xs font-bold ${isDark ? 'text-blue-200' : 'text-slate-700'}`}>
-                  <Layers className={`w-4 h-4 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} />
-                  <span>{translateTerm(language, 'Target Specific Sub-Regions:')}</span>
+                <div className={`flex items-center justify-between gap-2 text-xs font-bold ${isDark ? 'text-blue-200' : 'text-slate-700'}`}>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Layers className={`w-4 h-4 shrink-0 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} />
+                    <span className="truncate">{translateTerm(language, 'Target Specific Sub-Regions:')}</span>
+                  </div>
+                  {(subPartCanScroll.left || subPartCanScroll.right) && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => slideSubParts('left')}
+                        disabled={!subPartCanScroll.left}
+                        aria-label="Slide sub-regions left"
+                        className={`min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg border transition-all ${
+                          !subPartCanScroll.left
+                            ? 'opacity-35 cursor-default'
+                            : 'cursor-pointer active:scale-95'
+                        } ${
+                          isDark
+                            ? 'bg-[#0D1527] border-blue-900/40 text-blue-200 hover:bg-[#16233E]'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => slideSubParts('right')}
+                        disabled={!subPartCanScroll.right}
+                        aria-label="Slide sub-regions right"
+                        className={`min-w-[34px] min-h-[34px] flex items-center justify-center rounded-lg border transition-all ${
+                          !subPartCanScroll.right
+                            ? 'opacity-35 cursor-default'
+                            : 'cursor-pointer active:scale-95'
+                        } ${
+                          isDark
+                            ? 'bg-[#0D1527] border-blue-900/40 text-blue-200 hover:bg-[#16233E]'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                <div className="flex overflow-x-auto gap-2 pb-1 custom-scrollbar">
-                  <button
-                    onClick={() => setSelectedSubPart('All')}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${
-                      selectedSubPart === 'All'
-                        ? 'bg-blue-600 text-white border-blue-500 shadow-md shadow-blue-500/30'
-                        : isDark
-                        ? 'bg-[#0D1527] text-blue-200 hover:text-white border-blue-900/40 hover:bg-[#16233E]'
-                        : 'bg-white text-slate-700 hover:text-slate-900 border-slate-200 hover:bg-slate-100'
-                    }`}
+                <div className="relative flex items-center gap-1.5">
+                  <div
+                    ref={subPartScrollRef}
+                    onScroll={updateSubPartScrollButtons}
+                    onMouseDown={(e) => {
+                      if (!subPartScrollRef.current) return;
+                      isDraggingSubPartsRef.current = true;
+                      subPartDidDragRef.current = false;
+                      subPartDragStartXRef.current = e.pageX;
+                      subPartDragScrollLeftRef.current = subPartScrollRef.current.scrollLeft;
+                    }}
+                    className="flex-1 min-w-0 flex items-center overflow-x-auto gap-2 pb-1 custom-scrollbar touch-pan-x select-none cursor-grab active:cursor-grabbing"
                   >
-                    {translateTerm(language, 'All')} {translateTerm(language, selectedCategory.name)}
-                  </button>
-
-                  {[...selectedCategory.subParts].sort((a, b) => a.name.localeCompare(b.name)).map(sub => (
                     <button
-                      key={sub.id}
-                      onClick={() => setSelectedSubPart(sub.name)}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border flex items-center gap-1.5 ${
-                        selectedSubPart === sub.name
+                      type="button"
+                      onClick={(e) => {
+                        if (subPartDidDragRef.current) return;
+                        setSelectedSubPart('All');
+                        e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+                      }}
+                      className={`shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border cursor-pointer ${
+                        selectedSubPart === 'All'
                           ? 'bg-blue-600 text-white border-blue-500 shadow-md shadow-blue-500/30'
                           : isDark
                           ? 'bg-[#0D1527] text-blue-200 hover:text-white border-blue-900/40 hover:bg-[#16233E]'
                           : 'bg-white text-slate-700 hover:text-slate-900 border-slate-200 hover:bg-slate-100'
                       }`}
                     >
-                      <span>{translateTerm(language, sub.name)}</span>
+                      {translateTerm(language, 'All')} {translateTerm(language, selectedCategory.name)}
                     </button>
-                  ))}
+
+                    {[...selectedCategory.subParts].sort((a, b) => a.name.localeCompare(b.name)).map(sub => (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={(e) => {
+                          if (subPartDidDragRef.current) return;
+                          setSelectedSubPart(sub.name);
+                          e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+                        }}
+                        className={`shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border flex items-center gap-1.5 cursor-pointer ${
+                          selectedSubPart === sub.name
+                            ? 'bg-blue-600 text-white border-blue-500 shadow-md shadow-blue-500/30'
+                            : isDark
+                            ? 'bg-[#0D1527] text-blue-200 hover:text-white border-blue-900/40 hover:bg-[#16233E]'
+                            : 'bg-white text-slate-700 hover:text-slate-900 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <span>{translateTerm(language, sub.name)}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -722,26 +1012,46 @@ export function WorkoutTracker({
                   getFilteredExercises().map(exercise => (
                     <div
                       key={exercise.id}
-                      className={`p-5 sm:p-6 rounded-3xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg ${
+                      className={`p-3.5 sm:p-6 rounded-3xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 shadow-lg ${
                         isDark
                           ? 'bg-[#0D1527] hover:bg-[#131E35] border-blue-900/40 shadow-black/20'
                           : 'bg-white hover:bg-slate-50/90 border-slate-200 shadow-slate-200/60'
                       }`}
                     >
                       {/* Left: Details */}
-                      <div className="flex items-start gap-3.5 sm:gap-4 flex-1 min-w-0">
+                      <div className="flex items-start gap-3 sm:gap-4 flex-1 min-w-0">
                         {/* Fixed-size icon box - enlarged with click to view guide */}
                         <button
                           type="button"
                           onClick={() => setInfoModalExercise(exercise)}
-                          className={`w-32 h-26 sm:w-44 sm:h-32 md:w-56 md:h-38 rounded-2xl border p-0.5 sm:p-1 shrink-0 overflow-hidden flex items-center justify-center cursor-pointer transition-all group relative shadow-md ${
-                            isDark
-                              ? 'bg-[#0B1120] border-blue-900/40 hover:border-blue-500/50'
-                              : 'bg-slate-100 border-slate-200 hover:border-blue-400'
+                          className={`w-28 h-24 sm:w-44 sm:h-32 md:w-56 md:h-38 rounded-2xl border shrink-0 overflow-hidden flex items-center justify-center cursor-pointer transition-all group relative shadow-md ${
+                            exercise.videoUrl && !(exercise.gifUrl?.endsWith('.gif') || exercise.image?.endsWith('.gif'))
+                              ? isDark
+                                ? 'p-0 bg-white border-blue-900/40 hover:border-blue-500/50'
+                                : 'p-0 bg-white border-slate-200 hover:border-blue-400'
+                              : isDark
+                              ? 'p-0.5 sm:p-1 bg-[#0B1120] border-blue-900/40 hover:border-blue-500/50'
+                              : 'p-0.5 sm:p-1 bg-slate-100 border-slate-200 hover:border-blue-400'
                           }`}
                           title={`${translateTerm(language, 'Click to view')} ${translateTerm(language, exercise.name)} ${translateTerm(language, 'guide')}`}
                         >
-                          {exercise.image ? (
+                          {exercise.gifUrl?.endsWith('.gif') || exercise.image?.endsWith('.gif') ? (
+                            <img
+                              src={exercise.gifUrl || exercise.image}
+                              alt={translateTerm(language, exercise.name)}
+                              className="w-full h-full object-contain drop-shadow-md scale-[1.25] group-hover:scale-[1.32] transition-transform duration-200"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : exercise.videoUrl ? (
+                            <video
+                              src={exercise.videoUrl}
+                              autoPlay
+                              loop
+                              muted
+                              playsInline
+                              className="w-full h-full max-w-full max-h-full min-w-0 min-h-0 object-contain bg-white block"
+                            />
+                          ) : exercise.image ? (
                             <img
                               src={exercise.image}
                               alt={translateTerm(language, exercise.name)}
@@ -754,11 +1064,7 @@ export function WorkoutTracker({
                             <Activity className="w-14 h-14 sm:w-16 sm:h-16 text-blue-400" />
                           )}
 
-                          {exercise.videoUrl ? (
-                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-emerald-600/90 border border-emerald-400/30 text-[9px] font-black text-white uppercase tracking-wider backdrop-blur-sm pointer-events-none shadow-sm flex items-center gap-1">
-                              <Play className="w-2.5 h-2.5 fill-current" /> VIDEO
-                            </span>
-                          ) : exercise.gifUrl ? (
+                          {!exercise.videoUrl && exercise.gifUrl ? (
                             <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-blue-600/90 border border-blue-400/30 text-[9px] font-black text-white uppercase tracking-wider backdrop-blur-sm pointer-events-none shadow-sm">
                               GIF
                             </span>
@@ -766,9 +1072,9 @@ export function WorkoutTracker({
                         </button>
                         <div className="flex-1 min-w-0">
                           {/* Upper Side: Targeted Muscle on left, 'How To' icon opposite on top-right */}
-                          <div className="flex items-center justify-between gap-2 mb-1.5 w-full">
+                          <div className="flex items-center justify-between gap-1.5 mb-1.5 w-full flex-wrap">
                             <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                              <span className={`text-[11px] sm:text-xs font-bold px-2.5 py-1 rounded-md border truncate ${
+                              <span className={`text-[11px] sm:text-xs font-bold px-2.5 py-1 rounded-md border truncate max-w-full ${
                                 isDark
                                   ? 'text-blue-300 bg-blue-500/15 border-blue-500/30'
                                   : 'text-blue-700 bg-blue-50 border-blue-200'
@@ -777,7 +1083,7 @@ export function WorkoutTracker({
                               </span>
                             </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                               {/* 'How To' Icon Button placed in upperside opposite to the targeted muscle */}
                               <button
                                 type="button"
@@ -785,7 +1091,7 @@ export function WorkoutTracker({
                                   e.stopPropagation();
                                   setInfoModalExercise(exercise);
                                 }}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border transition-all cursor-pointer group shadow-sm shrink-0 ${
+                                className={`inline-flex items-center gap-1.5 min-h-[32px] px-2.5 py-1 rounded-xl border transition-all cursor-pointer group shadow-sm shrink-0 ${
                                   isDark
                                     ? 'bg-blue-500/15 hover:bg-blue-500/25 text-blue-300 hover:text-white border-blue-500/30'
                                     : 'bg-blue-50 hover:bg-blue-100 text-blue-700 hover:text-blue-800 border-blue-200'
@@ -809,13 +1115,37 @@ export function WorkoutTracker({
                             {translateTerm(language, exercise.name)}
                           </h4>
 
-                          {/* Sets/Reps & Target Muscle Details */}
+                          {/* Sets/Reps, PR Badge & Target Muscle Details */}
                           <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                             <span className={`text-[11px] sm:text-xs border px-2.5 py-0.5 rounded-md shrink-0 ${
                               isDark ? 'text-blue-200 bg-[#0B1120] border-blue-900/30' : 'text-slate-700 bg-slate-100 border-slate-200'
                             }`}>
                               {exercise.defaultSets} {translateTerm(language, 'sets')} × {exercise.defaultReps} {translateTerm(language, 'reps')}
                             </span>
+                            {(() => {
+                              const currentPR = getPRForExercise(exercise.id, exercise.name);
+                              if (!currentPR) return null;
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleOpenPRModal(exercise);
+                                  }}
+                                  className={`inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold border px-2.5 py-0.5 rounded-md shrink-0 cursor-pointer transition-colors ${
+                                    isDark
+                                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/35 hover:bg-amber-500/25'
+                                      : 'bg-amber-50 text-amber-700 border-amber-300 hover:bg-amber-100'
+                                  }`}
+                                  title="Personal Record (Click to edit)"
+                                >
+                                  <Trophy className="w-3 h-3 text-amber-400 shrink-0" />
+                                  <span>
+                                    PR: {currentPR.weight > 0 ? `${currentPR.weight} kg × ` : ''}{currentPR.reps} {translateTerm(language, 'reps')}
+                                  </span>
+                                </button>
+                              );
+                            })()}
                             {exercise.targetMuscles.length > 0 && (
                               <p className={`text-xs sm:text-sm font-medium leading-relaxed break-words ${
                                 isDark ? 'text-blue-200/90' : 'text-slate-600'
@@ -828,12 +1158,50 @@ export function WorkoutTracker({
                       </div>
 
                       {/* Right: Quick Action Buttons */}
-                      <div className="flex items-center gap-3 shrink-0 self-end sm:self-center mt-2 sm:mt-0">
+                      <div className="flex items-center justify-end gap-2 sm:gap-2.5 shrink-0 w-full sm:w-auto mt-1 sm:mt-0 flex-wrap">
+                        {/* PR (Personal Record) Icon Button placed on the left side of Log */}
+                        {(() => {
+                          const currentPR = getPRForExercise(exercise.id, exercise.name);
+                          return (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenPRModal(exercise);
+                              }}
+                              className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl text-sm font-bold border transition-all cursor-pointer group shrink-0 ${
+                                currentPR
+                                  ? isDark
+                                    ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 hover:text-amber-200 border-amber-500/40'
+                                    : 'bg-amber-50 hover:bg-amber-100 text-amber-700 hover:text-amber-800 border-amber-300'
+                                  : isDark
+                                  ? 'bg-[#0B1120] hover:bg-amber-500/15 text-amber-300/90 hover:text-amber-200 border-amber-500/30'
+                                  : 'bg-amber-50/80 hover:bg-amber-100 text-amber-700 border-amber-200'
+                              }`}
+                              title={
+                                currentPR
+                                  ? `PR: ${currentPR.weight} kg × ${currentPR.reps} reps (Click to edit)`
+                                  : 'Add Personal Record (PR)'
+                              }
+                              aria-label={
+                                currentPR
+                                  ? `Edit PR (${currentPR.weight} kg × ${currentPR.reps} reps)`
+                                  : 'Add PR'
+                              }
+                            >
+                              <Trophy className={`w-4 h-4 group-hover:scale-110 transition-transform ${
+                                isDark ? 'text-amber-400' : 'text-amber-600'
+                              }`} />
+                              <span>PR</span>
+                            </button>
+                          );
+                        })()}
+
                         {isExerciseLogged(exercise) ? (
                           <button
                             type="button"
                             onClick={() => handleOpenLogModal(exercise)}
-                            className={`px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
                               isDark
                                 ? 'bg-[#0B1120] hover:bg-[#16233E] text-blue-300 hover:text-white border-blue-900/40'
                                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border-slate-200'
@@ -846,7 +1214,7 @@ export function WorkoutTracker({
                           <button
                             type="button"
                             onClick={() => handleOpenLogModal(exercise)}
-                            className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-all cursor-pointer ${
+                            className={`min-h-[40px] px-4 py-2 rounded-xl text-sm font-bold border transition-all cursor-pointer ${
                               isDark
                                 ? 'bg-[#0B1120] hover:bg-[#16233E] text-blue-200 hover:text-white border-blue-900/40'
                                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border-slate-200'
@@ -860,7 +1228,7 @@ export function WorkoutTracker({
                           type="button"
                           disabled={isExerciseLogged(exercise)}
                           onClick={() => !isExerciseLogged(exercise) && handleConfirmLogExercise(exercise)}
-                          className={`px-5 py-2.5 rounded-xl text-sm font-bold transition-all flex items-center gap-2 shadow-md ${
+                          className={`min-h-[40px] px-4 sm:px-5 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-1.5 sm:gap-2 shadow-md ${
                             isExerciseLogged(exercise)
                               ? 'bg-emerald-600 text-white shadow-emerald-600/30 cursor-default pointer-events-none'
                               : 'bg-blue-600 hover:bg-blue-500 active:scale-95 text-white shadow-blue-500/30 cursor-pointer'
@@ -946,7 +1314,7 @@ export function WorkoutTracker({
               </div>
 
               {/* Logged Exercises List */}
-              {(!todayWorkout || todayWorkout.exercises.length === 0) ? (
+              {todayExerciseItems.length === 0 ? (
                 <div className={`p-10 rounded-3xl border text-center space-y-3 transition-colors ${
                   isDark 
                     ? 'bg-[#131D33] border-blue-900/40 text-white' 
@@ -969,10 +1337,12 @@ export function WorkoutTracker({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {[...todayWorkout.exercises].sort((a, b) => a.name.localeCompare(b.name)).map(exercise => (
+                  {[...todayExerciseItems]
+                    .sort((a, b) => a.exercise.name.localeCompare(b.exercise.name))
+                    .map(({ workoutId, exercise }) => (
                     <div
-                      key={exercise.id}
-                      className={`p-3.5 sm:p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+                      key={`${workoutId}_${exercise.id}`}
+                      className={`p-3 sm:p-4 rounded-2xl border transition-all flex items-center justify-between gap-2.5 sm:gap-3 ${
                         exercise.completed
                           ? isDark
                             ? 'bg-[#0E1524]/60 border-slate-800/80 opacity-60'
@@ -985,8 +1355,8 @@ export function WorkoutTracker({
                       {/* Checkbox toggle */}
                       <button
                         type="button"
-                        onClick={() => handleToggleExercise(todayWorkout.id, exercise.id)}
-                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-all cursor-pointer ${
+                        onClick={() => handleToggleExercise(workoutId, exercise.id)}
+                        className={`w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center shrink-0 transition-all cursor-pointer ${
                           exercise.completed
                             ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/30 scale-105'
                             : isDark
@@ -1001,7 +1371,7 @@ export function WorkoutTracker({
                       </button>
 
                       {/* Exercise Thumbnail */}
-                      <div className={`w-20 h-20 sm:w-24 sm:h-24 rounded-2xl border p-1.5 shrink-0 overflow-hidden flex items-center justify-center ${
+                      <div className={`w-16 h-16 sm:w-24 sm:h-24 rounded-2xl border p-1.5 shrink-0 overflow-hidden flex items-center justify-center ${
                         isDark ? 'bg-[#0B1120] border-slate-800' : 'bg-slate-50 border-slate-200'
                       }`}>
                         {exercise.image ? (
@@ -1012,15 +1382,15 @@ export function WorkoutTracker({
                             referrerPolicy="no-referrer"
                           />
                         ) : exercise.category === 'Yoga' ? (
-                          <YogaIcon className="w-10 h-10 text-blue-400" />
+                          <YogaIcon className="w-9 h-9 sm:w-10 sm:h-10 text-blue-400" />
                         ) : (
-                          <Activity className="w-8 h-8 text-blue-400" />
+                          <Activity className="w-7 h-7 sm:w-8 sm:h-8 text-blue-400" />
                         )}
                       </div>
 
                       {/* Details */}
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1 flex-wrap">
+                        <div className="flex items-center gap-1.5 mb-1 flex-wrap">
                           <h4 className={`font-bold text-sm sm:text-base break-words ${
                             exercise.completed 
                               ? 'line-through text-slate-500' 
@@ -1041,7 +1411,7 @@ export function WorkoutTracker({
                           </p>
                         )}
 
-                        <div className="flex items-center gap-2 mt-1 text-xs text-blue-400 flex-wrap">
+                        <div className="flex items-center gap-1.5 mt-1 text-xs text-blue-400 flex-wrap">
                           <span className={`font-mono px-2 py-0.5 rounded-md border ${
                             isDark ? 'bg-blue-950/60 border-blue-900/40 text-blue-400' : 'bg-blue-50 border-blue-200 text-blue-700'
                           }`}>
@@ -1054,18 +1424,55 @@ export function WorkoutTracker({
                               {exercise.weight} kg
                             </span>
                           )}
+                          {(() => {
+                            const currentPR = getPRForExercise(exercise.id, exercise.name);
+                            if (!currentPR) return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenPRModal(exercise)}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-bold cursor-pointer ${
+                                  isDark
+                                    ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                                    : 'bg-amber-50 border-amber-300 text-amber-700'
+                                }`}
+                                title="Edit Personal Record (PR)"
+                              >
+                                <Trophy className="w-3 h-3 text-amber-400" />
+                                <span>
+                                  PR: {currentPR.weight > 0 ? `${currentPR.weight} kg × ` : ''}{currentPR.reps} {translateTerm(language, 'reps')}
+                                </span>
+                              </button>
+                            );
+                          })()}
                         </div>
                       </div>
 
-                      {/* Delete Action */}
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteExercise(todayWorkout.id, exercise.id)}
-                        className="p-2 rounded-xl text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer shrink-0"
-                        title={translateTerm(language, 'Delete')}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {/* PR + Delete Actions */}
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenPRModal(exercise)}
+                          className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                            isDark
+                              ? 'text-amber-400 hover:bg-amber-500/15'
+                              : 'text-amber-600 hover:bg-amber-50'
+                          }`}
+                          title="Add / Edit PR"
+                          aria-label="Add or edit Personal Record"
+                        >
+                          <Trophy className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteExercise(workoutId, exercise.id)}
+                          className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer shrink-0"
+                          title={translateTerm(language, 'Delete')}
+                          aria-label={translateTerm(language, 'Delete')}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1087,12 +1494,12 @@ export function WorkoutTracker({
       {/* ========================================================================= */}
       <AnimatePresence>
         {activeExerciseToLog && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/35 backdrop-blur-md">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/35 backdrop-blur-md overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className={`w-full max-w-md border rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 ${
+              className={`w-full max-w-md max-h-[90dvh] overflow-y-auto custom-scrollbar my-auto border rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 ${
                 isDark
                   ? 'bg-[#0F182B] border-blue-500/30 text-white'
                   : 'bg-white border-slate-200 text-slate-900'
@@ -1207,6 +1614,200 @@ export function WorkoutTracker({
         )}
 
         {/* ========================================================================= */}
+        {/* 4B. MODAL: PERSONAL RECORD (PR) — HIGHEST WEIGHT & REPS                   */}
+        {/* ========================================================================= */}
+        {prModalExercise && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/35 backdrop-blur-md overflow-y-auto">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className={`w-full max-w-md max-h-[90dvh] overflow-y-auto custom-scrollbar my-auto border rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 ${
+                isDark
+                  ? 'bg-[#0F182B] border-amber-500/35 text-white'
+                  : 'bg-white border-amber-200 text-slate-900'
+              }`}
+            >
+              <div className={`flex items-center justify-between border-b pb-3 ${isDark ? 'border-blue-900/40' : 'border-slate-200'}`}>
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/35 flex items-center justify-center shrink-0">
+                    <Trophy className="w-4 h-4 text-amber-400" />
+                  </div>
+                  <h3 className="font-bold text-base sm:text-lg">Personal Record (PR)</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPrModalExercise(null);
+                    setPrError(null);
+                  }}
+                  className={`p-1.5 rounded-full cursor-pointer ${isDark ? 'hover:bg-blue-900/30 text-blue-300 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'}`}
+                  aria-label={translateTerm(language, 'Close')}
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Exercise Preview */}
+              <div className={`flex items-center gap-3.5 p-3.5 rounded-2xl border ${
+                isDark ? 'bg-[#131D33] border-blue-900/40' : 'bg-slate-50 border-slate-200'
+              }`}>
+                <div className={`w-16 h-14 sm:w-20 sm:h-16 rounded-2xl border p-1 shrink-0 overflow-hidden flex items-center justify-center ${
+                  prModalExercise.videoUrl
+                    ? 'p-0 bg-white border-blue-900/30'
+                    : isDark
+                    ? 'bg-[#0B1120] border-blue-900/40'
+                    : 'bg-white border-slate-200'
+                }`}>
+                  {prModalExercise.videoUrl ? (
+                    <video
+                      src={prModalExercise.videoUrl}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      className="w-full h-full object-contain bg-white"
+                    />
+                  ) : prModalExercise.gifUrl || prModalExercise.image ? (
+                    <img
+                      src={prModalExercise.gifUrl || prModalExercise.image}
+                      alt={translateTerm(language, prModalExercise.name)}
+                      className="w-full h-full object-contain"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : prModalExercise.category === 'Yoga' ? (
+                    <YogaIcon className="w-8 h-8 text-blue-400" />
+                  ) : (
+                    <Activity className="w-7 h-7 text-blue-400" />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <span className={`text-[10px] font-bold uppercase border px-2 py-0.5 rounded ${
+                    isDark ? 'text-blue-300 bg-blue-500/15 border-blue-500/30' : 'text-blue-700 bg-blue-50 border-blue-200'
+                  }`}>
+                    {translateTerm(language, prModalExercise.category)}
+                  </span>
+                  <h4 className={`font-bold text-sm truncate mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                    {translateTerm(language, prModalExercise.name)}
+                  </h4>
+                </div>
+              </div>
+
+              {/* Current PR Summary */}
+              {(() => {
+                const existingPR = getPRForExercise(prModalExercise.id, prModalExercise.name);
+                if (!existingPR) return null;
+                return (
+                  <div className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border text-xs ${
+                    isDark
+                      ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                      : 'bg-amber-50 border-amber-200 text-amber-800'
+                  }`}>
+                    <div className="flex items-center gap-2 font-semibold">
+                      <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>
+                        Current PR: <strong className="font-extrabold">{existingPR.weight} kg × {existingPR.reps} {translateTerm(language, 'reps')}</strong>
+                      </span>
+                    </div>
+                    {existingPR.updatedAt && (
+                      <span className="text-[10px] opacity-75 shrink-0">{existingPR.updatedAt}</span>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Highest Weight & Reps Inputs */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-blue-200' : 'text-slate-700'}`}>
+                    Highest Weight (kg)
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.5"
+                    placeholder="0"
+                    value={prWeightInput}
+                    onChange={(e) => {
+                      setPrWeightInput(e.target.value);
+                      if (prError) setPrError(null);
+                    }}
+                    className={`w-full p-3 rounded-xl border text-center text-base font-bold focus:border-amber-500 outline-none ${
+                      isDark ? 'bg-[#0B1120] border-blue-900/50 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-blue-200' : 'text-slate-700'}`}>
+                    How Many Reps
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="1"
+                    step="1"
+                    placeholder="1"
+                    value={prRepsInput}
+                    onChange={(e) => {
+                      setPrRepsInput(e.target.value);
+                      if (prError) setPrError(null);
+                    }}
+                    className={`w-full p-3 rounded-xl border text-center text-base font-bold focus:border-amber-500 outline-none ${
+                      isDark ? 'bg-[#0B1120] border-blue-900/50 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              {prError && (
+                <p className="text-xs font-semibold text-red-400 text-center">{prError}</p>
+              )}
+
+              {/* Actions */}
+              <div className="flex items-center gap-2 pt-1">
+                {getPRForExercise(prModalExercise.id, prModalExercise.name) && (
+                  <button
+                    type="button"
+                    onClick={handleClearPR}
+                    className={`px-3.5 py-2.5 rounded-xl font-bold text-xs border cursor-pointer transition-colors ${
+                      isDark
+                        ? 'bg-red-500/10 hover:bg-red-500/20 text-red-300 border-red-500/30'
+                        : 'bg-red-50 hover:bg-red-100 text-red-600 border-red-200'
+                    }`}
+                    title="Clear PR"
+                  >
+                    {translateTerm(language, 'Clear')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPrModalExercise(null);
+                    setPrError(null);
+                  }}
+                  className={`flex-1 py-2.5 rounded-xl font-bold text-xs border cursor-pointer ${
+                    isDark
+                      ? 'bg-[#131D33] hover:bg-[#1A2846] text-blue-200 border-blue-900/40'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {translateTerm(language, 'Cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSavePR}
+                  className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-md shadow-amber-500/25 cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <Trophy className="w-3.5 h-3.5" />
+                  <span>{translateTerm(language, 'Save')} PR</span>
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
         {/* 4. HOW-TO EXERCISE INSTRUCTIONS & ANIMATED GIF MODAL                      */}
         {/* ========================================================================= */}
         {infoModalExercise && (
@@ -1215,7 +1816,7 @@ export function WorkoutTracker({
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className={`w-full max-w-lg border rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto custom-scrollbar ${
+              className={`w-full max-w-lg border rounded-3xl p-4 sm:p-6 shadow-2xl space-y-4 max-h-[92dvh] overflow-y-auto custom-scrollbar my-auto ${
                 isDark
                   ? 'bg-[#0F182B] border-blue-500/30 text-white'
                   : 'bg-white border-slate-200 text-slate-900'
@@ -1243,7 +1844,7 @@ export function WorkoutTracker({
                 <button
                   type="button"
                   onClick={() => setInfoModalExercise(null)}
-                  className={`p-1.5 rounded-full shrink-0 transition-colors cursor-pointer ${
+                  className={`min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full shrink-0 transition-colors cursor-pointer ${
                     isDark ? 'hover:bg-blue-900/30 text-blue-300 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
                   }`}
                   title={translateTerm(language, 'Close guide')}
@@ -1257,18 +1858,21 @@ export function WorkoutTracker({
               <div className={`rounded-2xl border p-2 overflow-hidden flex flex-col items-center justify-center relative ${
                 isDark ? 'bg-[#0B1120] border-blue-900/40' : 'bg-slate-100 border-slate-200'
               }`}>
-                <div className={`w-full h-64 sm:h-80 md:h-96 relative flex items-center justify-center overflow-hidden rounded-2xl p-2 ${
-                  isDark ? 'bg-[#070C16]' : 'bg-white'
+                <div className={`w-full h-52 sm:h-80 md:h-96 relative flex items-center justify-center overflow-hidden rounded-2xl ${
+                  infoModalExercise.videoUrl
+                    ? 'p-0 bg-white'
+                    : isDark
+                    ? 'p-2 bg-[#070C16]'
+                    : 'p-2 bg-white'
                 }`}>
                   {infoModalExercise.videoUrl ? (
                     <video
                       src={infoModalExercise.videoUrl}
-                      poster={infoModalExercise.image}
                       autoPlay
                       loop
                       muted
                       playsInline
-                      className="w-full h-full object-contain drop-shadow-lg rounded-xl"
+                      className="w-full h-full max-w-full max-h-full min-w-0 min-h-0 object-contain bg-white block"
                     />
                   ) : infoModalExercise.gifUrl || infoModalExercise.image ? (
                     <img
@@ -1349,11 +1953,11 @@ export function WorkoutTracker({
               )}
 
               {/* Actions */}
-              <div className={`flex gap-2.5 pt-2 border-t ${isDark ? 'border-blue-900/40' : 'border-slate-200'}`}>
+              <div className={`flex flex-wrap sm:flex-nowrap gap-2 pt-2.5 border-t ${isDark ? 'border-blue-900/40' : 'border-slate-200'}`}>
                 <button
                   type="button"
                   onClick={() => setInfoModalExercise(null)}
-                  className={`flex-1 py-2.5 rounded-xl font-bold text-xs border cursor-pointer ${
+                  className={`flex-1 min-w-[90px] min-h-[42px] py-2.5 px-3 rounded-xl font-bold text-xs border cursor-pointer ${
                     isDark
                       ? 'bg-[#131D33] hover:bg-[#1A2846] text-blue-200 border-blue-900/40'
                       : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
@@ -1368,7 +1972,7 @@ export function WorkoutTracker({
                     setInfoModalExercise(null);
                     handleOpenLogModal(ex);
                   }}
-                  className={`flex-1 py-2.5 rounded-xl font-bold text-xs border cursor-pointer ${
+                  className={`flex-1 min-w-[110px] min-h-[42px] py-2.5 px-3 rounded-xl font-bold text-xs border cursor-pointer ${
                     isDark
                       ? 'bg-[#0B1120] hover:bg-[#16233E] text-blue-300 hover:text-white border-blue-900/40'
                       : 'bg-white hover:bg-slate-100 text-blue-700 border-slate-200'
@@ -1386,7 +1990,7 @@ export function WorkoutTracker({
                     }
                     setInfoModalExercise(null);
                   }}
-                  className={`flex-1 py-2.5 rounded-xl font-bold text-xs shadow-md transition-all ${
+                  className={`w-full sm:w-auto sm:flex-1 min-h-[42px] py-2.5 px-3 rounded-xl font-bold text-xs shadow-md transition-all ${
                     infoModalExercise && isExerciseLogged(infoModalExercise)
                       ? 'bg-emerald-600 text-white shadow-emerald-600/30 cursor-default pointer-events-none'
                       : 'bg-blue-600 hover:bg-blue-500 text-white shadow-blue-500/30 cursor-pointer'
@@ -1415,6 +2019,12 @@ export function WorkoutTracker({
         initialHighlightPart={measurementHighlightPart}
         entries={bodyMeasurements}
         onSaveEntry={onSaveBodyMeasurement}
+        onRefreshEntries={onRefreshBodyMeasurements}
+        profileWeight={profileWeight}
+        profileWeightUnit={profileWeightUnit}
+        profileHeight={profileHeight}
+        profileHeightUnit={profileHeightUnit}
+        onSyncProfileMetrics={onSyncProfileMetrics}
       />
     </div>
   );

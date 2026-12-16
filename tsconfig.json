@@ -21,6 +21,7 @@
     "noEmit": true,
     "allowJs": true,
     "jsx": "react-jsx",
+    "resolveJsonModule": true,
     "allowImportingTsExtensions": true
   },
   "include": [

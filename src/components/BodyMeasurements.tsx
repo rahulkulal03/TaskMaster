@@ -420,6 +420,7 @@ export function BodyMeasurements({
   const [inputUnit, setInputUnit] = useState<'cm' | 'inches'>('inches');
   const [inputDate, setInputDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
   const [inputError, setInputError] = useState('');
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   // Persistent Measurements list
   const [records, setRecords] = useState<MeasurementRecord[]>([]);
@@ -811,11 +812,14 @@ export function BodyMeasurements({
   };
 
   const handleDeleteRecord = (id: string) => {
-    if (!window.confirm(translateTerm(language, 'Are you sure you want to delete this measurement?'))) {
-      return;
-    }
-    const updated = records.filter(r => r.id !== id);
+    setPendingDeleteId(id);
+  };
+
+  const confirmDeleteRecord = () => {
+    if (!pendingDeleteId) return;
+    const updated = records.filter(r => r.id !== pendingDeleteId);
     saveRecords(updated);
+    setPendingDeleteId(null);
   };
 
   // Grouped history comparisons
@@ -1386,14 +1390,24 @@ export function BodyMeasurements({
                             </span>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => handleEditFromHistory(current)}
-                            className="p-1.5 rounded-lg text-blue-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                            title={translateTerm(language, 'Edit measurement')}
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleEditFromHistory(current)}
+                              className="p-1.5 rounded-lg text-blue-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                              title={translateTerm(language, 'Edit measurement')}
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRecord(current.id)}
+                              className="p-1.5 rounded-lg text-red-400/75 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                              title={translateTerm(language, 'Delete measurement')}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
 
                         {/* Values grid */}
@@ -1803,6 +1817,44 @@ export function BodyMeasurements({
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {pendingDeleteId && (
+          <div
+            className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150"
+            onClick={(e) => {
+              e.stopPropagation();
+              setPendingDeleteId(null);
+            }}
+          >
+            <div
+              className="w-full max-w-sm rounded-3xl bg-[#0D1527] border border-red-500/40 shadow-2xl p-5 text-white space-y-4 animate-in zoom-in-95 duration-150"
+              onClick={e => e.stopPropagation()}
+            >
+              <h4 className="text-base font-bold text-white">
+                {translateTerm(language, 'Delete Measurement')}
+              </h4>
+              <p className="text-xs text-slate-300">
+                {translateTerm(language, 'Are you sure you want to delete this measurement?')}
+              </p>
+              <div className="flex gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingDeleteId(null)}
+                  className="flex-1 py-2.5 rounded-xl bg-[#090E1A] hover:bg-[#16233E] text-blue-200 font-bold text-xs border border-blue-900/40 transition-all cursor-pointer"
+                >
+                  {translateTerm(language, 'Cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDeleteRecord}
+                  className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs shadow-lg shadow-red-600/30 transition-all cursor-pointer"
+                >
+                  {translateTerm(language, 'Delete')}
+                </button>
+              </div>
             </div>
           </div>
         )}

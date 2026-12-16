@@ -1,97 +1,218 @@
-/**
- * Security Rules Specification Verification Tests ("Dirty Dozen" Adversarial Suite)
- * Run with Firebase Emulator Suite when available:
- *   @firebase/rules-unit-testing against firestore.rules
- */
-export const DIRTY_DOZEN_CASES = [
-  {
-    name: '1. Unverified email cannot write to subcollections or update profile',
-    auth: { uid: 'u1', token: { email_verified: false } },
-    op: 'create',
-    path: 'users/alex_devu1/habits/h1',
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: '2. Creating user doc with mismatched {username}{uid} ID is denied',
-    auth: { uid: 'u1', token: { email_verified: false } },
-    op: 'create',
-    path: 'users/u1',
-    payload: { uid: 'u1', username: 'alex_dev' },
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: '3. Unverified user cannot spoof isProfileCreated or another uid on registration',
-    auth: { uid: 'u1', token: { email_verified: false } },
-    op: 'create',
-    path: 'users/alex_devu1',
-    payload: { uid: 'u1', username: 'alex_dev', isProfileCreated: true },
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: '4. Cross-user profile read is denied (PII isolation)',
-    auth: { uid: 'attacker', token: { email_verified: true } },
-    op: 'get',
-    path: 'users/victimvictimUid',
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: '5. Cross-user subcollection list is denied',
-    auth: { uid: 'attacker', token: { email_verified: true } },
-    op: 'list',
-    path: 'users/victimvictimUid/habits',
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: '6. Shadow/ghost field injection fails strict hasOnly blueprint',
-    auth: { uid: 'u1', token: { email_verified: true } },
-    op: 'create',
-    path: 'users/alex_devu1/habits/h1',
-    payload: { habitId: 'h1', uid: 'u1', title: 'Read', isAdmin: true },
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: '7. Mutating immutable uid/username/accountCreatedAt fails update',
-    auth: { uid: 'u1', token: { email_verified: true } },
-    op: 'update',
-    path: 'users/alex_devu1',
-    payload: { username: 'hijacked' },
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: '8. Forging client timestamps fails request.time enforcement',
-    auth: { uid: 'u1', token: { email_verified: true } },
-    op: 'create',
-    path: 'users/alex_devu1/activityLogs/log1',
-    payload: { activityId: 'log1', uid: 'u1', timestamp: new Date(0) },
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: '9. Oversized document ID or string exceeds length guard',
-    auth: { uid: 'u1', token: { email_verified: true } },
-    op: 'create',
-    path: `users/alex_devu1/habits/${'a'.repeat(160)}`,
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: '10. Unbounded or invalid-type array in breakDays is rejected',
-    auth: { uid: 'u1', token: { email_verified: true } },
-    op: 'create',
-    path: 'users/alex_devu1/settings/breakDays',
-    payload: { uid: 'u1', sundayBreakEnabled: true, selectedBreakDates: [12345] },
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: '11. Deleting canonical {username}{uid} user document is denied',
-    auth: { uid: 'u1', token: { email_verified: true } },
-    op: 'delete',
-    path: 'users/alex_devu1',
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: '12. Deleting permanent achievements or mutating activityLogs is denied',
-    auth: { uid: 'u1', token: { email_verified: true } },
-    op: 'delete',
-    path: 'users/alex_devu1/achievements/awakening',
-    expected: 'PERMISSION_DENIED',
-  },
-] as const;
+import { readFileSync } from 'node:fs';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+
+let testEnv: RulesTestEnvironment;
+
+const verifiedUserA = { uid: 'userA', email: 'a@example.com', email_verified: true };
+const verifiedUserB = { uid: 'userB', email: 'b@example.com', email_verified: true };
+const unverifiedUserA = { uid: 'userA', email: 'a@example.com', email_verified: false };
+const spoofedAdmin = {
+  uid: 'spoofAdmin',
+  email: 'cyberelites03@gmail.com',
+  email_verified: false,
+};
+const verifiedAdmin = {
+  uid: 'adminUid',
+  email: 'cyberelites03@gmail.com',
+  email_verified: true,
+};
+
+function validProfilePayload(uid: string) {
+  return {
+    uid,
+    username: 'alex_99',
+    displayName: 'Alex Rivera',
+    email: 'a@example.com',
+    authProvider: 'password',
+    isProfileCreated: true,
+    onboardingCompleted: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function validHabitPayload(uid: string, id = 'hab_1') {
+  return {
+    id,
+    uid,
+    title: 'Morning Run',
+    isStarred: true,
+    archived: false,
+    clientCreatedAt: '2026-12-01T00:00:00.000Z',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+export async function runSecurityRulesTests() {
+  testEnv = await initializeTestEnvironment({
+    projectId: 'taskmaster-com',
+    firestore: {
+      rules: readFileSync('firestore.rules', 'utf8'),
+    },
+  });
+
+  try {
+    // Seed valid parent userA document
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'users', 'userA'), {
+        ...validProfilePayload('userA'),
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      });
+    });
+
+    // 1: Unauthenticated write
+    await assertFails(
+      setDoc(
+        doc(testEnv.unauthenticatedContext().firestore(), 'users', 'userX'),
+        validProfilePayload('userX')
+      )
+    );
+
+    // 2: Unverified email write
+    await assertFails(
+      setDoc(
+        doc(
+          testEnv.authenticatedContext('userA', unverifiedUserA).firestore(),
+          'users/userA/habits/hab_1'
+        ),
+        validHabitPayload('userA')
+      )
+    );
+
+    // 3: Cross-user PII / subcollection read
+    const dbB = testEnv.authenticatedContext('userB', verifiedUserB).firestore();
+    await assertFails(getDoc(doc(dbB, 'users', 'userA')));
+    await assertFails(getDocs(collection(dbB, 'users/userA/habits')));
+
+    // 4: Non-admin users root collection listing
+    const dbA = testEnv.authenticatedContext('userA', verifiedUserA).firestore();
+    await assertFails(getDocs(collection(dbA, 'users')));
+
+    // 5: Admin email spoofing (email matches admin, email_verified == false)
+    const dbSpoofAdmin = testEnv.authenticatedContext('spoofAdmin', spoofedAdmin).firestore();
+    await assertFails(getDocs(collection(dbSpoofAdmin, 'users')));
+    await assertFails(getDoc(doc(dbSpoofAdmin, 'users', 'userA')));
+
+    // 6: Self-escalation to /admins collection
+    await assertFails(
+      setDoc(doc(dbA, 'admins', 'userA'), {
+        uid: 'userA',
+        email: 'a@example.com',
+        role: 'admin',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // 7: UID spoofing on create
+    await assertFails(
+      setDoc(doc(dbA, 'users/userA/goals/goal_1'), {
+        id: 'goal_1',
+        uid: 'userB',
+        title: 'Spoofed Goal',
+        description: '',
+        category: 'Fitness',
+        targetDate: '2026-12-31',
+        priority: 'High',
+        progress: 0,
+        completed: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // 8: Shadow / Ghost field injection
+    await assertFails(
+      setDoc(doc(dbA, 'users/userA/habits/hab_shadow'), {
+        ...validHabitPayload('userA', 'hab_shadow'),
+        isAdmin: true,
+      })
+    );
+
+    // 9: Client timestamp forgery
+    await assertFails(
+      setDoc(doc(dbA, 'users/userA/habits/hab_time'), {
+        ...validHabitPayload('userA', 'hab_time'),
+        createdAt: Timestamp.fromMillis(1000),
+      })
+    );
+
+    // 10: Immortal field mutation
+    await assertSucceeds(
+      setDoc(doc(dbA, 'users/userA/habits/hab_ok'), validHabitPayload('userA', 'hab_ok'))
+    );
+    await assertFails(
+      updateDoc(doc(dbA, 'users/userA/habits/hab_ok'), {
+        uid: 'userB',
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // 11: Path variable ID poisoning
+    await assertFails(
+      setDoc(doc(dbA, 'users/userA/habits/invalid$id!'), validHabitPayload('userA', 'invalid$id!'))
+    );
+
+    // 12: Value / resource poisoning, mistyped array, and orphaned subcollection write
+    await assertFails(
+      setDoc(doc(dbA, 'users/userA/habits/hab_huge'), {
+        ...validHabitPayload('userA', 'hab_huge'),
+        title: 'x'.repeat(500),
+      })
+    );
+    await assertFails(
+      setDoc(doc(dbA, 'users/userA/breakSettings/current'), {
+        uid: 'userA',
+        sundayBreakEnabled: true,
+        breakDates: [12345],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+    const dbC = testEnv
+      .authenticatedContext('userC', { uid: 'userC', email: 'c@example.com', email_verified: true })
+      .firestore();
+    await assertFails(
+      setDoc(doc(dbC, 'users/userC/habits/hab_orphan'), validHabitPayload('userC', 'hab_orphan'))
+    );
+
+    // 13: Verified admin can list users, inspect userA subcollections (including missing docs), and update valid habit
+    const dbAdmin = testEnv.authenticatedContext('adminUid', verifiedAdmin).firestore();
+    await assertSucceeds(getDocs(collection(dbAdmin, 'users')));
+    await assertSucceeds(getDoc(doc(dbAdmin, 'users', 'userA')));
+    await assertSucceeds(getDoc(doc(dbAdmin, 'users', 'userA', 'rankingStats', 'current')));
+    await assertSucceeds(getDoc(doc(dbA, 'users', 'userA', 'rankingStats', 'current')));
+    await assertSucceeds(getDocs(collection(dbAdmin, 'users/userA/habits')));
+    await assertSucceeds(
+      getDocs(query(collection(dbAdmin, 'users/userA/habits'), where('uid', '==', 'userA')))
+    );
+    await assertSucceeds(
+      updateDoc(doc(dbAdmin, 'users/userA/habits/hab_ok'), {
+        title: 'Updated by Admin',
+        updatedAt: serverTimestamp(),
+      })
+    );
+  } finally {
+    await testEnv.cleanup();
+  }
+}

@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { Camera, Check, User } from 'lucide-react';
 import { translateTerm } from '../translations';
 import { capitalizeNameInput, formatPersonName } from '../utils/name';
-import { compressAvatarDataUrl } from '../services/firestore/common';
+import { compressAvatarDataUrl } from '../services/localSync';
 
 interface ProfileSetupModalProps {
   userData?: any;
@@ -174,8 +174,8 @@ export function ProfileSetupModal({ userData, language = 'en', isDark = true, on
   const initials = getInitials();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/35 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
-      <div className={`relative w-full max-w-lg rounded-2xl border p-5 sm:p-7 shadow-2xl z-10 animate-in zoom-in-95 duration-200 my-auto max-h-[92vh] overflow-y-auto custom-scrollbar ${
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-black/35 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
+      <div className={`relative w-full max-w-lg rounded-2xl border p-4 sm:p-7 shadow-2xl z-10 animate-in zoom-in-95 duration-200 my-auto max-h-[92dvh] overflow-y-auto custom-scrollbar ${
         isDark ? 'bg-[#131D33] border-[#1E2B48] text-white' : 'bg-white border-slate-200 text-slate-900'
       }`}>
         

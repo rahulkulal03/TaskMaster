@@ -17,18 +17,46 @@ import {
   Play,
   Calendar,
   ChevronLeft,
-  LogOut
+  LogOut,
+  Crown,
+  Trophy,
+  RefreshCw,
+  Users,
+  Shield,
+  MessageSquare,
+  CheckCircle2,
+  ArrowUpCircle,
+  ShieldCheck
 } from 'lucide-react';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, addMonths, subMonths, isSameMonth } from 'date-fns';
 import { ALARM_SOUNDS, APP_THEMES, LANGUAGES, BADGE_ANIMATION_STYLES, BadgeAnimationStyleId } from '../constants';
 import { playAlarmSound, saveCustomRingtone, deleteCustomRingtone } from '../utils/audio';
-import { Task, Completions, BreakSettings } from '../types';
-import { RANK_TIERS, RankTier, PersistedRankingStats, calculateRankingState, sanitizeBreakDates, MAX_MONTHLY_BREAK_DAYS } from '../utils/ranking';
+import { Task, Completions, BreakSettings, LeaderboardEntry } from '../types';
+import { RANK_TIERS, RankTier, PersistedRankingStats, calculateRankingState, sanitizeBreakDates, MAX_MONTHLY_BREAK_DAYS, getRankForStreak } from '../utils/ranking';
 import { AnimatedBadge } from './AnimatedBadge';
-import { compressAvatarDataUrl } from '../services/firestore/common';
+import { AdminNewUpdateModal } from './AdminNewUpdateModal';
+import { usePWAInstall } from '../hooks/usePWAInstall';
+import { compressAvatarDataUrl } from '../services/localSync';
+import {
+  APP_RELEASE_EVENT,
+  APP_VERSION_EVENT,
+  AppFeedbackItem,
+  AppReleaseInfo,
+  deleteFeedbackForAdmin,
+  FeedbackCategory,
+  fetchAllFeedbackForAdmin,
+  fetchWorldLeaderboard,
+  getInstalledAppVersion,
+  readLocalPublishedRelease,
+  sortWorldLeaderboard,
+  submitAppFeedback,
+  syncPublicLeaderboardEntry,
+  updateFeedbackStatusForAdmin,
+} from '../services/firestoreSync';
 
 import { translateTerm } from '../translations';
 import { capitalizeNameInput, formatPersonName } from '../utils/name';
+import { APP_PERMISSIONS_EVENT, getDevicePermissions } from '../utils/permissions';
 
 interface ProfileProps {
   isDark: boolean;
@@ -47,8 +75,12 @@ interface ProfileProps {
   onSelectBadgeAnimation?: (styleId: BadgeAnimationStyleId) => void;
   onPreviewBadgeAnimation?: (styleId: BadgeAnimationStyleId, tier?: RankTier, unlockedDate?: string) => void;
   onReplayGuide?: () => void;
-  authUser?: { username: string; email: string; authProvider?: string } | null;
+  authUser?: { id?: string; username: string; email: string; authProvider?: string } | null;
   onLogout?: () => void;
+  isAdminAccount?: boolean;
+  onOpenAdminConsole?: () => void;
+  onPreviewAppUpdate?: (release: AppReleaseInfo) => void;
+  onOpenPermissions?: (subView?: 'overview' | 'auto_update') => void;
 }
 
 export function Profile({
@@ -69,7 +101,11 @@ export function Profile({
   onPreviewBadgeAnimation,
   onReplayGuide,
   authUser,
-  onLogout
+  onLogout,
+  isAdminAccount,
+  onOpenAdminConsole,
+  onPreviewAppUpdate,
+  onOpenPermissions
 }: ProfileProps) {
   // User info state
   const [displayName, setDisplayName] = useState(formatPersonName(userData?.displayName || 'User'));
@@ -105,10 +141,32 @@ export function Profile({
   const [showLanguageModal, setShowLanguageModal] = useState(false);
   const [showAlarmModal, setShowAlarmModal] = useState(false);
   const [showAboutModal, setShowAboutModal] = useState(false);
+  const [aboutTab, setAboutTab] = useState<'about' | 'feedback'>('about');
+  const [feedbackCategory, setFeedbackCategory] = useState<FeedbackCategory>('bug');
+  const [feedbackMessage, setFeedbackMessage] = useState('');
+  const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+  const [feedbackSubmitted, setFeedbackSubmitted] = useState<{ syncedToCloud: boolean } | null>(null);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [showReviewFeedbackModal, setShowReviewFeedbackModal] = useState(false);
+  const [showNewUpdateModal, setShowNewUpdateModal] = useState(false);
+  const [installedVersion, setInstalledVersion] = useState(() => getInstalledAppVersion());
+  const [latestPublishedRelease, setLatestPublishedRelease] = useState<AppReleaseInfo | null>(() =>
+    readLocalPublishedRelease()
+  );
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const [showIOSInstallGuide, setShowIOSInstallGuide] = useState(false);
+  const [adminFeedbackItems, setAdminFeedbackItems] = useState<AppFeedbackItem[]>([]);
+  const [adminFeedbackLoading, setAdminFeedbackLoading] = useState(false);
+  const [adminFeedbackNotice, setAdminFeedbackNotice] = useState<string | null>(null);
+  const [adminFeedbackFilter, setAdminFeedbackFilter] = useState<'all' | 'new' | 'reviewed'>('all');
   const [showBreakModal, setShowBreakModal] = useState(false);
   const [breakCalendarMonth, setBreakCalendarMonth] = useState<Date>(() => new Date());
   const [breakLimitNotice, setBreakLimitNotice] = useState(false);
   const [showRankModal, setShowRankModal] = useState(false);
+  const [rankModalSection, setRankModalSection] = useState<'user_rank' | 'ranks'>('user_rank');
+  const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardEntry[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardSource, setLeaderboardSource] = useState<'cloud' | 'permission_denied' | 'offline' | 'error' | null>(null);
   const [selectedBadgeTier, setSelectedBadgeTier] = useState<RankTier | null>(null);
   const [showRankInfo, setShowRankInfo] = useState(false);
   const [detailBadgeTier, setDetailBadgeTier] = useState<RankTier | null>(null);
@@ -153,6 +211,35 @@ export function Profile({
     }
   }, [userData]);
 
+  const loadAdminFeedback = React.useCallback(async () => {
+    if (!isAdminAccount) return;
+    setAdminFeedbackLoading(true);
+    setAdminFeedbackNotice(null);
+    const res = await fetchAllFeedbackForAdmin();
+    setAdminFeedbackItems(res.items);
+    if (res.source !== 'cloud' && res.errorMessage) {
+      setAdminFeedbackNotice(res.errorMessage);
+    }
+    setAdminFeedbackLoading(false);
+  }, [isAdminAccount]);
+
+  useEffect(() => {
+    if (isAdminAccount) {
+      void loadAdminFeedback();
+    }
+  }, [isAdminAccount, loadAdminFeedback]);
+
+  useEffect(() => {
+    const onVersionChange = () => setInstalledVersion(getInstalledAppVersion());
+    const onReleaseChange = () => setLatestPublishedRelease(readLocalPublishedRelease());
+    window.addEventListener(APP_VERSION_EVENT, onVersionChange);
+    window.addEventListener(APP_RELEASE_EVENT, onReleaseChange);
+    return () => {
+      window.removeEventListener(APP_VERSION_EVENT, onVersionChange);
+      window.removeEventListener(APP_RELEASE_EVENT, onReleaseChange);
+    };
+  }, []);
+
   useEffect(() => {
     if (language) setSelectedLanguage(language);
   }, [language]);
@@ -169,7 +256,7 @@ export function Profile({
     };
   }, []);
 
-  // Handle avatar photo upload (compressed for Firestore profile document)
+  // Handle avatar photo upload (compressed for Firebase + local offline profile storage)
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -179,13 +266,15 @@ export function Profile({
       const base64 = event.target?.result as string;
       if (!base64) return;
       const compressed = await compressAvatarDataUrl(base64, 220000);
-      const finalUrl = compressed || base64;
+      const finalUrl = compressed || (base64.length <= 340000 ? base64 : '');
+      if (!finalUrl) return;
       setAvatarUrl(finalUrl);
       if (onUpdateProfile) {
         onUpdateProfile({ avatarUrl: finalUrl });
       }
     };
     reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   // Sound auditioning helper (auditions for full 20 seconds - more than 10s)
@@ -235,7 +324,11 @@ export function Profile({
         setCustomSoundName(file.name);
         setSelectedAlarm('custom');
         if (onUpdateProfile) {
-          onUpdateProfile({ alarmSound: 'custom', customRingtoneName: file.name });
+          onUpdateProfile({
+            alarmSound: 'custom',
+            customRingtoneName: file.name,
+            ...(dataUrl.length <= 680000 ? { customRingtoneData: dataUrl } : {}),
+          });
         }
       }
     };
@@ -255,10 +348,14 @@ export function Profile({
     if (selectedAlarm === 'custom') {
       setSelectedAlarm('alarm_1');
       if (onUpdateProfile) {
-        onUpdateProfile({ alarmSound: 'alarm_1', customRingtoneName: null });
+        onUpdateProfile({
+          alarmSound: 'alarm_1',
+          customRingtoneName: null,
+          customRingtoneData: null,
+        });
       }
     } else if (onUpdateProfile) {
-      onUpdateProfile({ customRingtoneName: null });
+      onUpdateProfile({ customRingtoneName: null, customRingtoneData: null });
     }
   };
 
@@ -364,7 +461,7 @@ export function Profile({
   const activeLanguageName = activeLanguageObj ? activeLanguageObj.name.split(' ')[0] : 'English';
 
   // Find active theme
-  const currentThemeId = theme || (isDark ? 'dark' : 'light');
+  const currentThemeId = theme || (isDark ? 'dark' : 'sky');
   const activeThemeObj = APP_THEMES.find(th => th.id === currentThemeId) || APP_THEMES[0];
 
   // Find active alarm display name
@@ -376,7 +473,7 @@ export function Profile({
   // Active badge popup animation
   const currentBadgeAnimId = badgeAnimationStyle || localBadgeAnim;
 
-  // Ranking calculation based on daily task completions and Firestore stats
+  // Ranking calculation based on daily task completions and persisted stats
   const effectiveTasks = useMemo<Task[]>(() => tasks ?? [], [tasks]);
 
   const effectiveCompletions = useMemo<Completions>(() => completions ?? {}, [completions]);
@@ -402,6 +499,72 @@ export function Profile({
 
   const displayTier = ranking.currentRank || RANK_TIERS[0];
   const isRankActive = Boolean(ranking.currentRank);
+
+  const currentUid = authUser?.id || userData?.uid || '';
+  const currentUsername = (authUser?.username || userData?.username || 'user').replace(/^@+/, '');
+
+  const selfLeaderboardEntry = useMemo<LeaderboardEntry | null>(() => {
+    if (!currentUid) return null;
+    return {
+      uid: currentUid,
+      username: currentUsername,
+      currentRank: ranking.currentRank?.id || '',
+      rankPoints: ranking.rankPoints,
+      currentStreak: ranking.currentStreak,
+      longestStreak: ranking.longestStreak,
+      unlockedBadgeCount: ranking.unlockedBadgeCount,
+    };
+  }, [
+    currentUid,
+    currentUsername,
+    ranking.currentRank?.id,
+    ranking.rankPoints,
+    ranking.currentStreak,
+    ranking.longestStreak,
+    ranking.unlockedBadgeCount,
+  ]);
+
+  const loadWorldLeaderboard = async () => {
+    setLeaderboardLoading(true);
+    try {
+      if (currentUid) {
+        await syncPublicLeaderboardEntry(currentUid, {
+          username: currentUsername,
+          currentRank: ranking.currentRank?.id || '',
+          rankPoints: ranking.rankPoints,
+          currentStreak: ranking.currentStreak,
+          longestStreak: ranking.longestStreak,
+          unlockedBadgeCount: ranking.unlockedBadgeCount,
+        });
+      }
+      const res = await fetchWorldLeaderboard(100);
+      setLeaderboardSource(res.source);
+      const merged = selfLeaderboardEntry
+        ? [...res.entries.filter((e) => e.uid !== selfLeaderboardEntry.uid), selfLeaderboardEntry]
+        : res.entries;
+      setLeaderboardEntries(sortWorldLeaderboard(merged));
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!showRankModal) return;
+    void loadWorldLeaderboard();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showRankModal]);
+
+  const sortedWorldLeaderboard = useMemo(() => {
+    const merged = selfLeaderboardEntry
+      ? [...leaderboardEntries.filter((e) => e.uid !== selfLeaderboardEntry.uid), selfLeaderboardEntry]
+      : leaderboardEntries;
+    return sortWorldLeaderboard(merged);
+  }, [leaderboardEntries, selfLeaderboardEntry]);
+
+  const topLeaderboardUser = sortedWorldLeaderboard[0] || null;
+  const currentUserPosition = currentUid
+    ? sortedWorldLeaderboard.findIndex((e) => e.uid === currentUid)
+    : -1;
 
   return (
     <div className={`relative w-full max-w-md sm:max-w-xl mx-auto flex-1 flex flex-col min-h-0 px-3 sm:px-4 py-2 select-none overflow-y-auto custom-scrollbar ${
@@ -477,7 +640,7 @@ export function Profile({
 
         {/* Authenticated Username & Email */}
         {authUser && (
-          <p className={`text-xs font-medium tracking-wide mt-1 ${isDark ? 'text-blue-300/85' : 'text-blue-600/90'}`}>
+          <p className={`text-xs font-medium tracking-wide mt-1 max-w-full px-3 break-all text-center ${isDark ? 'text-blue-300/85' : 'text-blue-600/90'}`}>
             @{authUser.username} · {authUser.email}
           </p>
         )}
@@ -498,6 +661,7 @@ export function Profile({
             <button
               type="button"
               onClick={() => {
+                setRankModalSection('user_rank');
                 setSelectedBadgeTier(displayTier);
                 setShowRankModal(true);
               }}
@@ -537,6 +701,7 @@ export function Profile({
           <button
             type="button"
             onClick={() => {
+              setRankModalSection('ranks');
               setSelectedBadgeTier(displayTier);
               setShowRankModal(true);
             }}
@@ -641,6 +806,7 @@ export function Profile({
             <button
               type="button"
               onClick={() => {
+                setRankModalSection('user_rank');
                 setSelectedBadgeTier(displayTier);
                 setShowRankModal(true);
               }}
@@ -663,6 +829,7 @@ export function Profile({
                     if (unlocked && onPreviewBadgeAnimation) {
                       onPreviewBadgeAnimation(currentBadgeAnimId, tier, unlockedDate);
                     } else {
+                      setRankModalSection('ranks');
                       setSelectedBadgeTier(tier);
                       setShowRankModal(true);
                     }
@@ -921,7 +1088,12 @@ export function Profile({
 
         <button
           type="button"
-          onClick={() => setShowAboutModal(true)}
+          onClick={() => {
+            setAboutTab('about');
+            setFeedbackSubmitted(null);
+            setFeedbackError(null);
+            setShowAboutModal(true);
+          }}
           className={`w-full p-3.5 rounded-2xl flex items-center justify-between transition-all cursor-pointer ${
             isDark ? 'bg-[#131D33] hover:bg-[#1A2846] border border-blue-900/30' : 'bg-slate-100 hover:bg-slate-200 border border-slate-200'
           }`}
@@ -949,8 +1121,152 @@ export function Profile({
             </div>
             <span className="text-sm font-semibold">{translateTerm(selectedLanguage, 'About TaskMaster')}</span>
           </div>
-          <ChevronRight className={`w-4 h-4 ${isDark ? 'text-slate-400' : 'text-slate-600'}`} />
+          <div className={`flex items-center gap-1.5 text-xs font-medium ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+            <span>v{installedVersion} · {translateTerm(selectedLanguage, 'Feedback')}</span>
+            <ChevronRight className="w-4 h-4" />
+          </div>
         </button>
+
+        {onOpenPermissions && (
+          <ProfilePermissionsButton
+            isDark={isDark}
+            uid={authUser?.id}
+            onOpen={() => onOpenPermissions('overview')}
+          />
+        )}
+
+        {!isInstalled && (isInstallable || isIOS) && (
+          <button
+            type="button"
+            onClick={() => {
+              if (isInstallable) {
+                void install();
+              } else if (isIOS) {
+                setShowIOSInstallGuide(true);
+              }
+            }}
+            className={`w-full p-3.5 rounded-2xl flex items-center justify-between transition-all cursor-pointer ${
+              isDark
+                ? 'bg-[#131D33] hover:bg-[#1A2846] border border-blue-900/30'
+                : 'bg-slate-100 hover:bg-slate-200 border border-slate-200'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
+                  isDark
+                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-600'
+                }`}
+              >
+                <Download className="w-4 h-4" />
+              </div>
+              <span className="text-sm font-semibold">Install App (Offline Ready)</span>
+            </div>
+            <ChevronRight className={`w-4 h-4 ${isDark ? 'text-slate-400' : 'text-slate-600'}`} />
+          </button>
+        )}
+
+        {isAdminAccount && onOpenAdminConsole && (
+          <button
+            type="button"
+            onClick={onOpenAdminConsole}
+            className={`w-full p-3.5 rounded-2xl flex items-center justify-between transition-all cursor-pointer ${
+              isDark
+                ? 'bg-[#131D33] hover:bg-blue-950/50 border border-blue-500/30 text-blue-300'
+                : 'bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
+                  isDark
+                    ? 'bg-blue-500/15 border-blue-500/30 text-blue-400'
+                    : 'bg-blue-100 border-blue-200 text-blue-600'
+                }`}
+              >
+                <Shield className="w-4 h-4" />
+              </div>
+              <span className="text-sm font-semibold">Admin Console</span>
+            </div>
+            <ChevronRight className="w-4 h-4 opacity-70" />
+          </button>
+        )}
+
+        {isAdminAccount && (
+          <button
+            type="button"
+            onClick={() => setShowNewUpdateModal(true)}
+            className={`w-full p-3.5 rounded-2xl flex items-center justify-between transition-all cursor-pointer ${
+              isDark
+                ? 'bg-[#131D33] hover:bg-blue-950/50 border border-blue-500/30 text-blue-300'
+                : 'bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
+                  isDark
+                    ? 'bg-blue-500/15 border-blue-500/30 text-blue-400'
+                    : 'bg-blue-100 border-blue-200 text-blue-600'
+                }`}
+              >
+                <ArrowUpCircle className="w-4 h-4" />
+              </div>
+              <span className="text-sm font-semibold">New Update</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                  latestPublishedRelease
+                    ? 'bg-blue-600 text-white'
+                    : isDark
+                    ? 'bg-blue-500/20 text-blue-300'
+                    : 'bg-blue-100 text-blue-700'
+                }`}
+              >
+                v{latestPublishedRelease?.version || installedVersion}
+              </span>
+              <ChevronRight className="w-4 h-4 opacity-70" />
+            </div>
+          </button>
+        )}
+
+        {isAdminAccount && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowReviewFeedbackModal(true);
+              void loadAdminFeedback();
+            }}
+            className={`w-full p-3.5 rounded-2xl flex items-center justify-between transition-all cursor-pointer ${
+              isDark
+                ? 'bg-[#131D33] hover:bg-blue-950/50 border border-blue-500/30 text-blue-300'
+                : 'bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700'
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
+                  isDark
+                    ? 'bg-blue-500/15 border-blue-500/30 text-blue-400'
+                    : 'bg-blue-100 border-blue-200 text-blue-600'
+                }`}
+              >
+                <MessageSquare className="w-4 h-4" />
+              </div>
+              <span className="text-sm font-semibold">Review Feedback</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {adminFeedbackItems.filter((f) => f.status === 'new').length > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-600 text-white">
+                  {adminFeedbackItems.filter((f) => f.status === 'new').length} New
+                </span>
+              )}
+              <ChevronRight className="w-4 h-4 opacity-70" />
+            </div>
+          </button>
+        )}
 
         {onLogout && (
           <button
@@ -988,7 +1304,7 @@ export function Profile({
       {showEditModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/35 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
           <div className="absolute inset-0" onClick={() => setShowEditModal(false)} />
-          <div className={`relative w-full max-w-md rounded-2xl border p-5 sm:p-6 shadow-2xl z-10 animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto custom-scrollbar my-auto ${
+          <div className={`relative w-full max-w-md rounded-2xl border p-4 sm:p-6 shadow-2xl z-10 animate-in zoom-in-95 duration-200 max-h-[90dvh] overflow-y-auto custom-scrollbar my-auto ${
             isDark ? 'bg-[#131D33] border-[#1E2B48] text-white' : 'bg-white border-slate-200 text-slate-900'
           }`}>
             <div className={`flex items-center justify-between mb-4 pb-2 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
@@ -1255,7 +1571,7 @@ export function Profile({
       {showThemeModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/35 backdrop-blur-md animate-in fade-in duration-200">
           <div className="absolute inset-0" onClick={() => setShowThemeModal(false)} />
-          <div className={`relative w-full max-w-sm rounded-2xl border p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh] ${
+          <div className={`relative w-full max-w-sm rounded-2xl border p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-200 flex flex-col max-h-[85dvh] ${
             isDark ? 'bg-[#131D33] border-[#1E2B48] text-white' : 'bg-white border-slate-200 text-slate-900'
           }`}>
             <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
@@ -1331,7 +1647,7 @@ export function Profile({
       {showLanguageModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/35 backdrop-blur-md animate-in fade-in duration-200">
           <div className="absolute inset-0" onClick={() => setShowLanguageModal(false)} />
-          <div className={`relative w-full max-w-sm rounded-2xl border p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh] ${
+          <div className={`relative w-full max-w-sm rounded-2xl border p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-200 flex flex-col max-h-[85dvh] ${
             isDark ? 'bg-[#131D33] border-[#1E2B48] text-white' : 'bg-white border-slate-200 text-slate-900'
           }`}>
             <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
@@ -1383,7 +1699,7 @@ export function Profile({
       {showAlarmModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/35 backdrop-blur-md animate-in fade-in duration-200">
           <div className="absolute inset-0" onClick={() => setShowAlarmModal(false)} />
-          <div className={`relative w-full max-w-sm rounded-2xl border p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh] ${
+          <div className={`relative w-full max-w-sm rounded-2xl border p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-200 flex flex-col max-h-[85dvh] ${
             isDark ? 'bg-[#131D33] border-[#1E2B48] text-white' : 'bg-white border-slate-200 text-slate-900'
           }`}>
             <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
@@ -1588,41 +1904,581 @@ export function Profile({
         </div>
       )}
 
-      {/* Modal 4: About TaskMaster */}
+      {/* Modal 4: About TaskMaster & Feedback */}
       {showAboutModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/35 backdrop-blur-md animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-md animate-in fade-in duration-200">
           <div className="absolute inset-0" onClick={() => setShowAboutModal(false)} />
-          <div className={`relative w-full max-w-[340px] rounded-2xl border p-5 sm:p-6 shadow-2xl z-10 animate-in zoom-in-95 duration-200 text-center ${
-            isDark ? 'bg-[#131D33] border-[#1E2B48] text-white' : 'bg-white border-slate-200 text-slate-900'
-          }`}>
-            <div className={`w-14 h-14 rounded-2xl border flex items-center justify-center mx-auto mb-3 ${
-              isDark ? 'bg-blue-500/20 border-blue-500/30 text-blue-400' : 'bg-blue-50 border-blue-200 text-blue-600'
-            }`}>
-              <Info className="w-7 h-7" />
-            </div>
-            
-            <h3 className={`text-xl font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>TaskMaster</h3>
-            <p className={`text-xs font-semibold mt-0.5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>{translateTerm(selectedLanguage, 'Version 2.0')}</p>
-            
-            <p className={`text-xs mt-3 leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
-              {translateTerm(selectedLanguage, 'Your personalized habit tracking, fitness workout companion, and study productivity system.')}
-            </p>
+          <div
+            className={`relative w-full ${
+              aboutTab === 'feedback' ? 'max-w-[420px]' : 'max-w-[350px]'
+            } max-h-[90dvh] overflow-y-auto custom-scrollbar rounded-2xl border p-5 sm:p-6 shadow-2xl z-10 animate-in zoom-in-95 duration-200 ${
+              isDark
+                ? 'bg-[#131D33] border-[#1E2B48] text-white'
+                : 'bg-white border-slate-200 text-slate-900'
+            }`}
+          >
+            {aboutTab === 'about' ? (
+              <div className="text-center">
+                <div
+                  className={`w-14 h-14 rounded-2xl border flex items-center justify-center mx-auto mb-3 ${
+                    isDark
+                      ? 'bg-blue-500/20 border-blue-500/30 text-blue-400'
+                      : 'bg-blue-50 border-blue-200 text-blue-600'
+                  }`}
+                >
+                  <Info className="w-7 h-7" />
+                </div>
 
-            <div className={`mt-4 pt-3 border-t ${isDark ? 'border-slate-800/80' : 'border-slate-200'}`}>
-              <p className={`text-[11px] font-semibold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                {translateTerm(selectedLanguage, 'Developed by RK')}
-              </p>
-            </div>
+                <h3 className={`text-xl font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                  TaskMaster
+                </h3>
+                <p
+                  className={`text-xs font-semibold mt-0.5 ${
+                    isDark ? 'text-blue-400' : 'text-blue-600'
+                  }`}
+                >
+                  Version {installedVersion}
+                </p>
 
-            <div className="mt-4">
-              <button
-                type="button"
-                onClick={() => setShowAboutModal(false)}
-                className="w-full py-2.5 rounded-xl bg-[#284A8A] hover:bg-[#3158A3] text-white font-medium text-sm transition-colors cursor-pointer"
+                <p
+                  className={`text-xs mt-3 leading-relaxed ${
+                    isDark ? 'text-slate-300' : 'text-slate-600'
+                  }`}
+                >
+                  {translateTerm(
+                    selectedLanguage,
+                    'Your personalized habit tracking, fitness workout companion, and study productivity system.'
+                  )}
+                </p>
+
+                <div
+                  className={`mt-4 pt-3 border-t ${
+                    isDark ? 'border-slate-800/80' : 'border-slate-200'
+                  }`}
+                >
+                  <p
+                    className={`text-[11px] font-semibold ${
+                      isDark ? 'text-slate-400' : 'text-slate-500'
+                    }`}
+                  >
+                    {translateTerm(selectedLanguage, 'Developed by RK')}
+                  </p>
+                </div>
+
+                <div className="mt-4 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAboutTab('feedback');
+                      setFeedbackSubmitted(null);
+                      setFeedbackError(null);
+                    }}
+                    className={`w-full py-2.5 px-3 rounded-xl border font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                      isDark
+                        ? 'bg-[#0B1120] border-blue-500/35 text-blue-300 hover:bg-blue-950/60'
+                        : 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
+                    }`}
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    <span>{translateTerm(selectedLanguage, 'Send Feedback')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAboutModal(false)}
+                    className="w-full py-2.5 rounded-xl bg-[#284A8A] hover:bg-[#3158A3] text-white font-medium text-sm transition-colors cursor-pointer"
+                  >
+                    {translateTerm(selectedLanguage, 'Close')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="text-left">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <button
+                    type="button"
+                    onClick={() => setAboutTab('about')}
+                    className={`inline-flex items-center gap-1 text-xs font-semibold transition-colors cursor-pointer ${
+                      isDark
+                        ? 'text-blue-400 hover:text-blue-300'
+                        : 'text-blue-600 hover:text-blue-700'
+                    }`}
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span>{translateTerm(selectedLanguage, 'Back')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAboutModal(false)}
+                    aria-label="Close Feedback dialog"
+                    className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                      isDark
+                        ? 'text-slate-400 hover:text-white'
+                        : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <p
+                  className={`text-[11px] font-bold uppercase tracking-widest ${
+                    isDark ? 'text-blue-400' : 'text-blue-600'
+                  }`}
+                >
+                  TELL US
+                </p>
+                <h3 className="text-2xl font-bold tracking-tight mt-1">Feedback</h3>
+                <p
+                  className={`text-xs leading-relaxed mt-1.5 ${
+                    isDark ? 'text-slate-300' : 'text-slate-600'
+                  }`}
+                >
+                  The TaskMaster team reads every message and uses it to fix problems and improve the app.
+                </p>
+
+                {feedbackSubmitted ? (
+                  <div
+                    className={`mt-5 rounded-xl border p-4 space-y-2.5 ${
+                      isDark
+                        ? 'bg-[#0B1120] border-blue-500/30'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
+                    <p
+                      className={`text-[11px] font-bold uppercase tracking-wider ${
+                        isDark ? 'text-emerald-400' : 'text-emerald-600'
+                      }`}
+                    >
+                      THANK YOU
+                    </p>
+                    <h4 className="text-base font-bold">Feedback submitted</h4>
+                    <p
+                      className={`text-xs leading-relaxed ${
+                        isDark ? 'text-slate-300' : 'text-slate-600'
+                      }`}
+                    >
+                      {feedbackSubmitted.syncedToCloud
+                        ? 'Your message has been sent to the TaskMaster Admin Console.'
+                        : 'Your message was saved locally while offline.'}
+                    </p>
+                    <div className="pt-2 flex flex-col sm:flex-row gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFeedbackMessage('');
+                          setFeedbackSubmitted(null);
+                          setFeedbackError(null);
+                        }}
+                        className={`flex-1 py-2 px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                          isDark
+                            ? 'bg-[#131D33] border-blue-900/40 text-slate-200 hover:bg-[#1A2846]'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        Send Another
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAboutTab('about')}
+                        className="flex-1 py-2 px-3 rounded-xl bg-[#284A8A] hover:bg-[#3158A3] text-white text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        Back to About
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const trimmed = feedbackMessage.trim();
+                      if (!trimmed || feedbackSubmitting) return;
+                      setFeedbackSubmitting(true);
+                      setFeedbackError(null);
+                      const res = await submitAppFeedback({
+                        uid: authUser?.id,
+                        username: authUser?.username,
+                        email: authUser?.email,
+                        category: feedbackCategory,
+                        message: trimmed,
+                      });
+                      setFeedbackSubmitting(false);
+                      if (res.ok) {
+                        setFeedbackMessage('');
+                        setFeedbackSubmitted({ syncedToCloud: res.syncedToCloud });
+                        if (isAdminAccount) {
+                          void loadAdminFeedback();
+                        }
+                      } else {
+                        setFeedbackError(res.error || 'Could not send feedback. Please try again.');
+                      }
+                    }}
+                    className="mt-5 space-y-4"
+                  >
+                    <div>
+                      <p
+                        className={`text-[11px] font-bold uppercase tracking-wider mb-2 ${
+                          isDark ? 'text-slate-400' : 'text-slate-500'
+                        }`}
+                      >
+                        WHAT IS IT ABOUT
+                      </p>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {(
+                          [
+                            { id: 'bug', label: 'BUG' },
+                            { id: 'wrong_data', label: 'WRONG DATA' },
+                            { id: 'idea', label: 'IDEA' },
+                            { id: 'other', label: 'OTHER' },
+                          ] as const
+                        ).map((cat) => {
+                          const isSelected = feedbackCategory === cat.id;
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => setFeedbackCategory(cat.id)}
+                              className={`py-2 px-2 rounded-xl border text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer text-center whitespace-nowrap ${
+                                isSelected
+                                  ? 'bg-[#284A8A] border-blue-400 text-white shadow-sm'
+                                  : isDark
+                                  ? 'bg-[#0B1120] border-blue-900/40 text-slate-300 hover:border-blue-500/50'
+                                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-blue-300'
+                              }`}
+                            >
+                              {cat.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="about-feedback-message"
+                        className={`block text-[11px] font-bold uppercase tracking-wider mb-2 ${
+                          isDark ? 'text-slate-400' : 'text-slate-500'
+                        }`}
+                      >
+                        MESSAGE
+                      </label>
+                      <textarea
+                        id="about-feedback-message"
+                        value={feedbackMessage}
+                        onChange={(e) => setFeedbackMessage(e.target.value.slice(0, 2000))}
+                        maxLength={2000}
+                        rows={5}
+                        placeholder="What went wrong, or what would help? Which screen, habit, workout, or day."
+                        className={`w-full rounded-xl border p-3 text-xs sm:text-sm leading-relaxed outline-none resize-y transition-colors ${
+                          isDark
+                            ? 'bg-[#0B1120] border-blue-900/40 text-white placeholder:text-slate-500 focus:border-blue-500'
+                            : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-blue-500'
+                        }`}
+                      />
+                      <div className="mt-1.5 flex items-center justify-between gap-2">
+                        {feedbackError ? (
+                          <span className="text-[11px] text-rose-400">{feedbackError}</span>
+                        ) : (
+                          <span />
+                        )}
+                        <span
+                          className={`text-[11px] font-mono tabular-nums ${
+                            isDark ? 'text-slate-400' : 'text-slate-500'
+                          }`}
+                        >
+                          {feedbackMessage.length} / 2000
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={!feedbackMessage.trim() || feedbackSubmitting}
+                      className={`w-full py-2.5 rounded-xl font-semibold text-xs uppercase tracking-widest transition-colors ${
+                        !feedbackMessage.trim() || feedbackSubmitting
+                          ? isDark
+                            ? 'bg-slate-700/70 text-slate-400 cursor-not-allowed'
+                            : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                          : 'bg-[#284A8A] hover:bg-[#3158A3] text-white cursor-pointer'
+                      }`}
+                    >
+                      {feedbackSubmitting ? 'SENDING...' : 'SEND'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal 4A-Admin: Review User Feedback */}
+      {isAdminAccount && showReviewFeedbackModal && (() => {
+        const filteredFeedback = adminFeedbackItems.filter((item) =>
+          adminFeedbackFilter === 'all' ? true : item.status === adminFeedbackFilter
+        );
+        const newCount = adminFeedbackItems.filter((i) => i.status === 'new').length;
+        const reviewedCount = adminFeedbackItems.filter((i) => i.status === 'reviewed').length;
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/45 backdrop-blur-md animate-in fade-in duration-200">
+            <div className="absolute inset-0" onClick={() => setShowReviewFeedbackModal(false)} />
+            <div
+              className={`relative w-full max-w-xl max-h-[88dvh] flex flex-col rounded-2xl border p-4 sm:p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-200 ${
+                isDark
+                  ? 'bg-[#131D33] border-[#1E2B48] text-white'
+                  : 'bg-white border-slate-200 text-slate-900'
+              }`}
+            >
+              <div
+                className={`flex items-center justify-between gap-2 pb-3 border-b shrink-0 ${
+                  isDark ? 'border-slate-800' : 'border-slate-200'
+                }`}
               >
-                {translateTerm(selectedLanguage, 'Close')}
-              </button>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center border shrink-0 ${
+                      isDark
+                        ? 'bg-blue-500/15 border-blue-500/30 text-blue-400'
+                        : 'bg-blue-50 border-blue-200 text-blue-600'
+                    }`}
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-bold truncate">Review Feedback</h3>
+                    <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                      {adminFeedbackItems.length} total · {newCount} new · {reviewedCount} reviewed
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void loadAdminFeedback()}
+                    disabled={adminFeedbackLoading}
+                    className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                      isDark
+                        ? 'bg-[#0B1120] border-blue-900/40 text-slate-200 hover:bg-[#1A2846]'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${adminFeedbackLoading ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowReviewFeedbackModal(false)}
+                    aria-label="Close Review Feedback"
+                    className={`p-1.5 rounded-lg cursor-pointer ${
+                      isDark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 py-3 shrink-0">
+                {(
+                  [
+                    { id: 'all', label: `All (${adminFeedbackItems.length})` },
+                    { id: 'new', label: `New (${newCount})` },
+                    { id: 'reviewed', label: `Reviewed (${reviewedCount})` },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setAdminFeedbackFilter(f.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      adminFeedbackFilter === f.id
+                        ? 'bg-[#284A8A] text-white'
+                        : isDark
+                        ? 'bg-[#0B1120] text-slate-400 hover:text-white'
+                        : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {adminFeedbackNotice && (
+                <div
+                  className={`mb-3 rounded-xl border px-3 py-2 text-[11px] shrink-0 ${
+                    isDark
+                      ? 'bg-amber-950/30 border-amber-500/30 text-amber-200'
+                      : 'bg-amber-50 border-amber-200 text-amber-800'
+                  }`}
+                >
+                  {adminFeedbackNotice}
+                </div>
+              )}
+
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-2.5 pr-0.5">
+                {adminFeedbackLoading ? (
+                  <div className="py-10 text-center text-xs text-slate-400">
+                    Loading feedback submissions...
+                  </div>
+                ) : filteredFeedback.length === 0 ? (
+                  <div className="py-10 text-center">
+                    <MessageSquare
+                      className={`w-8 h-8 mx-auto mb-2 ${
+                        isDark ? 'text-slate-500' : 'text-slate-400'
+                      }`}
+                    />
+                    <p className="text-xs font-semibold">No feedback submissions here</p>
+                    <p className={`text-[11px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                      Messages submitted from About TaskMaster → Send Feedback will appear here.
+                    </p>
+                  </div>
+                ) : (
+                  filteredFeedback.map((item) => {
+                    const catLabel = item.category.replace('_', ' ').toUpperCase();
+                    const isReviewed = item.status === 'reviewed';
+                    return (
+                      <div
+                        key={item.id}
+                        className={`rounded-xl border p-3.5 space-y-2 ${
+                          isDark
+                            ? 'bg-[#0B1120] border-blue-900/35'
+                            : 'bg-slate-50 border-slate-200'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold tracking-wider uppercase ${
+                                item.category === 'bug'
+                                  ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                                  : item.category === 'wrong_data'
+                                  ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                                  : item.category === 'idea'
+                                  ? 'bg-blue-500/15 text-blue-400 border border-blue-500/30'
+                                  : isDark
+                                  ? 'bg-slate-800 text-slate-300 border border-slate-700'
+                                  : 'bg-slate-200 text-slate-700 border border-slate-300'
+                              }`}
+                            >
+                              {catLabel}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                                isReviewed
+                                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                                  : 'bg-blue-600/20 text-blue-400 border border-blue-500/30'
+                              }`}
+                            >
+                              {isReviewed ? 'Reviewed' : 'New'}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[10px] tabular-nums ${
+                              isDark ? 'text-slate-400' : 'text-slate-500'
+                            }`}
+                          >
+                            {new Date(item.createdAtIso).toLocaleString()}
+                          </span>
+                        </div>
+
+                        <p className="text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words">
+                          {item.message}
+                        </p>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-blue-900/20">
+                          <div
+                            className={`text-[11px] truncate ${
+                              isDark ? 'text-slate-400' : 'text-slate-500'
+                            }`}
+                          >
+                            {item.email || (item.username ? `@${item.username}` : item.uid)}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const nextStatus = isReviewed ? 'new' : 'reviewed';
+                                setAdminFeedbackItems((prev) =>
+                                  prev.map((x) =>
+                                    x.id === item.id ? { ...x, status: nextStatus } : x
+                                  )
+                                );
+                                await updateFeedbackStatusForAdmin(item, nextStatus);
+                              }}
+                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                                isReviewed
+                                  ? isDark
+                                    ? 'bg-[#131D33] border-blue-900/40 text-slate-300 hover:text-white'
+                                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                                  : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white'
+                              }`}
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              <span>{isReviewed ? 'Mark New' : 'Mark Reviewed'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setAdminFeedbackItems((prev) =>
+                                  prev.filter((x) => x.id !== item.id)
+                                );
+                                await deleteFeedbackForAdmin(item);
+                              }}
+                              aria-label="Delete feedback"
+                              className={`p-1.5 rounded-lg border text-rose-400 cursor-pointer transition-colors ${
+                                isDark
+                                  ? 'bg-[#131D33] border-rose-500/30 hover:bg-rose-950/40'
+                                  : 'bg-white border-rose-200 hover:bg-rose-50'
+                              }`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
             </div>
+          </div>
+        );
+      })()}
+
+      {/* Admin New Update Publisher Modal */}
+      {isAdminAccount && (
+        <AdminNewUpdateModal
+          isOpen={showNewUpdateModal}
+          isDark={isDark}
+          onClose={() => setShowNewUpdateModal(false)}
+          onPreviewPopup={onPreviewAppUpdate}
+        />
+      )}
+
+      {/* iOS Offline Install Guide */}
+      {showIOSInstallGuide && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="absolute inset-0" onClick={() => setShowIOSInstallGuide(false)} />
+          <div
+            className={`relative z-10 w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl p-6 shadow-xl border ${
+              isDark
+                ? 'bg-[#131D33] border-blue-900/40 text-white'
+                : 'bg-white border-slate-200 text-slate-900'
+            }`}
+          >
+            <h3 className="text-base font-bold">Install TaskMaster Offline</h3>
+            <p className={`mt-2 text-xs leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+              1. Tap the <strong>Share</strong> button in Safari.
+              <br />
+              2. Scroll down and tap <strong>Add to Home Screen</strong> for instant offline access.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowIOSInstallGuide(false)}
+              className="mt-4 w-full min-h-[42px] rounded-xl bg-[#284A8A] hover:bg-[#3158A3] py-2.5 text-xs font-bold text-white cursor-pointer"
+            >
+              Got it
+            </button>
           </div>
         </div>
       )}
@@ -1665,7 +2521,7 @@ export function Profile({
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
             <div className="absolute inset-0" onClick={() => setShowBreakModal(false)} />
-            <div className={`relative w-full max-w-md rounded-2xl border p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-200 my-auto max-h-[90vh] overflow-y-auto custom-scrollbar ${
+            <div className={`relative w-full max-w-md rounded-2xl border p-4 sm:p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-200 my-auto max-h-[90dvh] overflow-y-auto custom-scrollbar ${
               isDark ? 'bg-[#131D33] border-[#1E2B48] text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}>
               <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
@@ -1904,14 +2760,15 @@ export function Profile({
               setDetailBadgeTier(null);
             }}
           />
-          <div className={`relative w-full max-w-lg rounded-2xl border p-4 sm:p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-200 flex flex-col max-h-[88vh] ${
+          <div className={`relative w-full max-w-lg rounded-2xl border p-4 sm:p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-200 flex flex-col max-h-[88dvh] ${
             isDark ? 'bg-[#131D33] border-[#1E2B48] text-white' : 'bg-white border-slate-200 text-slate-900'
           }`}>
+            {/* Modal Header */}
             <div className={`flex items-center justify-between pb-3 border-b shrink-0 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
               <div className="flex items-center gap-2">
-                <Award className={`w-5 h-5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} />
+                <Trophy className={`w-5 h-5 ${isDark ? 'text-blue-400' : 'text-blue-600'}`} />
                 <h3 className={`text-base sm:text-lg font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  Rankings &amp; Rank Vault
+                  {translateTerm(selectedLanguage, 'World Rank & Tiers')}
                 </h3>
                 <button
                   type="button"
@@ -1950,8 +2807,62 @@ export function Profile({
               </button>
             </div>
 
-            {/* Scrollable Content: Info Panel + All 10 Rank Tiers */}
-            <div ref={rankScrollRef} className="flex-1 overflow-y-auto space-y-2 py-3 custom-scrollbar pr-1">
+            {/* Two Section Switcher: User Rank & Ranks */}
+            <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border mt-3 shrink-0 ${
+              isDark ? 'bg-[#0B1120] border-blue-900/40' : 'bg-slate-100 border-slate-200'
+            }`}>
+              <button
+                type="button"
+                onClick={() => setRankModalSection('user_rank')}
+                className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  rankModalSection === 'user_rank'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : isDark
+                    ? 'text-slate-400 hover:text-white hover:bg-white/5'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <Crown className="w-3.5 h-3.5 shrink-0" />
+                <span>{translateTerm(selectedLanguage, 'User Rank')}</span>
+                {sortedWorldLeaderboard.length > 0 && (
+                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] leading-none ${
+                    rankModalSection === 'user_rank'
+                      ? 'bg-white/20 text-white'
+                      : isDark
+                      ? 'bg-slate-800 text-slate-300'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}>
+                    {sortedWorldLeaderboard.length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRankModalSection('ranks')}
+                className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  rankModalSection === 'ranks'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : isDark
+                    ? 'text-slate-400 hover:text-white hover:bg-white/5'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <Award className="w-3.5 h-3.5 shrink-0" />
+                <span>{translateTerm(selectedLanguage, 'Ranks')}</span>
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] leading-none ${
+                  rankModalSection === 'ranks'
+                    ? 'bg-white/20 text-white'
+                    : isDark
+                    ? 'bg-slate-800 text-slate-300'
+                    : 'bg-slate-200 text-slate-700'
+                }`}>
+                  {ranking.unlockedBadgeCount}/10
+                </span>
+              </button>
+            </div>
+
+            {/* Scrollable Content */}
+            <div ref={rankScrollRef} className="flex-1 overflow-y-auto space-y-2.5 py-3 custom-scrollbar pr-1">
               {/* Collapsible How Ranking Works Panel */}
               {showRankInfo && (
                 <div className={`mb-1 rounded-xl border p-3.5 text-xs space-y-2 animate-in fade-in duration-150 ${
@@ -1993,110 +2904,330 @@ export function Profile({
                 </div>
               )}
 
-              {RANK_TIERS.map((tier) => {
-                const isCurrent = ranking.currentRank?.id === tier.id;
-                const isUnlocked = Boolean(ranking.unlockedBadges[tier.id]);
-                const isFocused = selectedBadgeTier?.id === tier.id;
-                return (
-                  <div
-                    key={tier.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
-                      setSelectedBadgeTier(tier);
-                      setDetailBadgeTier(tier);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
+              {rankModalSection === 'user_rank' ? (
+                <div className="space-y-3">
+                  {/* Top Level User Spotlight */}
+                  {topLeaderboardUser && (() => {
+                    const topTier =
+                      RANK_TIERS.find((t) => t.id === topLeaderboardUser.currentRank) ||
+                      getRankForStreak(topLeaderboardUser.rankPoints);
+                    const isTopMe = Boolean(currentUid && topLeaderboardUser.uid === currentUid);
+                    return (
+                      <div
+                        className={`rounded-2xl border p-3.5 sm:p-4 relative overflow-hidden ${
+                          isDark
+                            ? 'bg-gradient-to-br from-amber-500/15 via-[#0B1120] to-blue-900/20 border-amber-400/40'
+                            : 'bg-gradient-to-br from-amber-50 via-white to-blue-50 border-amber-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-2.5">
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-400 border border-amber-400/35">
+                            <Crown className="w-3 h-3 shrink-0" />
+                            <span>{translateTerm(selectedLanguage, 'Top Level User')}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void loadWorldLeaderboard()}
+                            disabled={leaderboardLoading}
+                            aria-label="Refresh world rankings"
+                            title="Refresh world rankings"
+                            className={`p-1.5 rounded-lg border transition-colors cursor-pointer disabled:opacity-50 ${
+                              isDark
+                                ? 'bg-[#131D33] border-slate-700/80 text-slate-300 hover:text-white hover:border-blue-500/50'
+                                : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300'
+                            }`}
+                          >
+                            <RefreshCw className={`w-3.5 h-3.5 ${leaderboardLoading ? 'animate-spin' : ''}`} />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className={`w-12 h-12 rounded-xl border flex items-center justify-center shrink-0 overflow-hidden ${
+                                isDark ? 'bg-[#0B1120] border-amber-400/40' : 'bg-white border-amber-300'
+                              }`}
+                              style={topTier ? { boxShadow: `0 0 18px ${topTier.glowRgba}` } : undefined}
+                            >
+                              {topTier ? (
+                                <AnimatedBadge tier={topTier} variant="strip" active={true} />
+                              ) : (
+                                <Trophy className="w-6 h-6 text-amber-400" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className={`text-base font-extrabold truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                                  @{topLeaderboardUser.username}
+                                </span>
+                                {isTopMe && (
+                                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-blue-500/20 text-blue-400 border border-blue-500/30 shrink-0">
+                                    You
+                                  </span>
+                                )}
+                              </div>
+                              <div className={`flex items-center gap-2 text-xs font-semibold mt-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                                <span>
+                                  {topTier ? `${topTier.emoji} ${topTier.name}` : 'Starter (No Rank)'}
+                                </span>
+                                <span className="opacity-40">•</span>
+                                <span>🔥 {topLeaderboardUser.currentStreak}d</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <div className={`text-lg font-black tabular-nums ${isDark ? 'text-amber-300' : 'text-amber-600'}`}>
+                              {topLeaderboardUser.rankPoints}
+                            </div>
+                            <div className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                              Rank Pts
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Current User Position Strip */}
+                  {selfLeaderboardEntry && currentUserPosition >= 0 && (
+                    <div className={`rounded-xl px-3 py-2 border flex items-center justify-between gap-2 text-xs ${
+                      isDark ? 'bg-blue-600/15 border-blue-500/35 text-blue-200' : 'bg-blue-50 border-blue-200 text-blue-800'
+                    }`}>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Users className="w-3.5 h-3.5 shrink-0 text-blue-400" />
+                        <span className="font-bold shrink-0">#{currentUserPosition + 1}</span>
+                        <span className="truncate font-semibold">@{selfLeaderboardEntry.username}</span>
+                      </div>
+                      <div className="font-bold shrink-0 tabular-nums">
+                        {ranking.currentRank ? `${ranking.currentRank.emoji} ${ranking.currentRank.name}` : 'No Rank'} · {ranking.rankPoints} Pts
+                      </div>
+                    </div>
+                  )}
+
+                  {/* World Top Rank People List */}
+                  <div className="flex items-center justify-between px-0.5 pt-1">
+                    <span className={`text-[11px] font-bold uppercase tracking-wider ${
+                      isDark ? 'text-slate-400' : 'text-slate-500'
+                    }`}>
+                      {translateTerm(selectedLanguage, 'World Top Ranked People')}
+                    </span>
+                    <span className={`text-[10px] font-semibold ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                      Sorted by Rank &amp; Points
+                    </span>
+                  </div>
+
+                  {leaderboardLoading && sortedWorldLeaderboard.length === 0 ? (
+                    <div className={`rounded-xl border p-6 text-center text-xs font-medium ${
+                      isDark ? 'bg-[#0B1120] border-blue-900/30 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-500'
+                    }`}>
+                      Loading world rankings...
+                    </div>
+                  ) : sortedWorldLeaderboard.length === 0 ? (
+                    <div className={`rounded-xl border p-6 text-center text-xs font-medium ${
+                      isDark ? 'bg-[#0B1120] border-blue-900/30 text-slate-400' : 'bg-slate-50 border-slate-200 text-slate-500'
+                    }`}>
+                      No ranked users found yet.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {sortedWorldLeaderboard.map((entry, idx) => {
+                        const pos = idx + 1;
+                        const entryTier =
+                          RANK_TIERS.find((t) => t.id === entry.currentRank) ||
+                          getRankForStreak(entry.rankPoints);
+                        const isMe = Boolean(currentUid && entry.uid === currentUid);
+                        const medalClass =
+                          pos === 1
+                            ? 'bg-amber-500/20 text-amber-400 border-amber-400/40'
+                            : pos === 2
+                            ? 'bg-slate-300/20 text-slate-300 border-slate-400/40'
+                            : pos === 3
+                            ? 'bg-orange-500/20 text-orange-400 border-orange-400/40'
+                            : isDark
+                            ? 'bg-[#131D33] text-slate-400 border-slate-700/70'
+                            : 'bg-white text-slate-500 border-slate-200';
+
+                        return (
+                          <div
+                            key={entry.uid}
+                            className={`w-full p-2.5 sm:p-3 rounded-xl border flex items-center justify-between gap-2.5 transition-all ${
+                              isMe
+                                ? isDark
+                                  ? 'bg-blue-600/20 border-blue-500/50'
+                                  : 'bg-blue-50 border-blue-300'
+                                : isDark
+                                ? 'bg-[#0B1120]/80 border-blue-900/25'
+                                : 'bg-slate-50 border-slate-200'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              <div className={`w-7 h-7 rounded-lg border text-xs font-black flex items-center justify-center shrink-0 tabular-nums ${medalClass}`}>
+                                #{pos}
+                              </div>
+                              <div
+                                className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 overflow-hidden ${
+                                  isDark ? 'bg-[#131D33] border-blue-900/40' : 'bg-white border-slate-200'
+                                }`}
+                                style={entryTier ? { boxShadow: `0 0 10px ${entryTier.glowRgba}` } : undefined}
+                              >
+                                {entryTier ? (
+                                  <AnimatedBadge tier={entryTier} variant="strip" active={true} />
+                                ) : (
+                                  <span className={`text-xs font-extrabold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                    {entry.username.slice(0, 2).toUpperCase()}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className={`text-sm font-bold truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                                    @{entry.username}
+                                  </span>
+                                  {isMe && (
+                                    <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-500 text-white shrink-0">
+                                      You
+                                    </span>
+                                  )}
+                                </div>
+                                <div className={`flex items-center gap-1.5 text-[11px] font-medium mt-0.5 truncate ${
+                                  isDark ? 'text-slate-400' : 'text-slate-600'
+                                }`}>
+                                  <span className={entryTier ? (isDark ? 'text-blue-300' : 'text-blue-700') : ''}>
+                                    {entryTier ? `${entryTier.emoji} ${entryTier.name}` : 'No Rank'}
+                                  </span>
+                                  <span>·</span>
+                                  <span>🔥 {entry.currentStreak}d</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="text-right shrink-0">
+                              <div className={`text-sm font-extrabold tabular-nums ${isDark ? 'text-blue-300' : 'text-blue-700'}`}>
+                                {entry.rankPoints} Pts
+                              </div>
+                              <div className={`text-[10px] font-medium ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                                Best {entry.longestStreak}d
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {leaderboardSource === 'permission_denied' && (
+                    <p className={`text-[11px] text-center pt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                      Showing your live standing. Deploy the updated leaderboard security rules to view all global users.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                RANK_TIERS.map((tier) => {
+                  const isCurrent = ranking.currentRank?.id === tier.id;
+                  const isUnlocked = Boolean(ranking.unlockedBadges[tier.id]);
+                  const isFocused = selectedBadgeTier?.id === tier.id;
+                  return (
+                    <div
+                      key={tier.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
                         setSelectedBadgeTier(tier);
                         setDetailBadgeTier(tier);
-                      }
-                    }}
-                    className={`w-full p-3 rounded-xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
-                      isCurrent
-                        ? isDark
-                          ? 'bg-blue-600/20 border-blue-500/50'
-                          : 'bg-blue-50 border-blue-400'
-                        : isFocused
-                        ? isDark
-                          ? 'bg-[#0B1120] border-blue-500/40'
-                          : 'bg-slate-100 border-blue-300'
-                        : isDark
-                        ? 'bg-[#0B1120]/70 border-blue-900/25 hover:bg-[#0B1120]'
-                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    <div
-                      className={`relative w-12 h-12 rounded-xl p-0.5 flex items-center justify-center shrink-0 border overflow-hidden transition-all ${
-                        isUnlocked
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedBadgeTier(tier);
+                          setDetailBadgeTier(tier);
+                        }
+                      }}
+                      className={`w-full p-3 rounded-xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+                        isCurrent
+                          ? isDark
+                            ? 'bg-blue-600/20 border-blue-500/50'
+                            : 'bg-blue-50 border-blue-400'
+                          : isFocused
                           ? isDark
                             ? 'bg-[#0B1120] border-blue-500/40'
-                            : 'bg-white border-blue-300'
+                            : 'bg-slate-100 border-blue-300'
                           : isDark
-                          ? 'bg-[#131D33] border-blue-900/30'
-                          : 'bg-white border-slate-200'
+                          ? 'bg-[#0B1120]/70 border-blue-900/25 hover:bg-[#0B1120]'
+                          : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
                       }`}
-                      style={isUnlocked ? { boxShadow: `0 0 14px ${tier.glowRgba}` } : undefined}
                     >
-                      <AnimatedBadge tier={tier} variant="strip" active={true} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className={`font-bold text-sm truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                            {tier.name}
-                          </span>
-                          {isCurrent && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500 text-white shrink-0">
-                              Current
+                      <div
+                        className={`relative w-12 h-12 rounded-xl p-0.5 flex items-center justify-center shrink-0 border overflow-hidden transition-all ${
+                          isUnlocked
+                            ? isDark
+                              ? 'bg-[#0B1120] border-blue-500/40'
+                              : 'bg-white border-blue-300'
+                            : isDark
+                            ? 'bg-[#131D33] border-blue-900/30'
+                            : 'bg-white border-slate-200'
+                        }`}
+                        style={isUnlocked ? { boxShadow: `0 0 14px ${tier.glowRgba}` } : undefined}
+                      >
+                        <AnimatedBadge tier={tier} variant="strip" active={true} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className={`font-bold text-sm truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                              {tier.name}
+                            </span>
+                            {isCurrent && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500 text-white shrink-0">
+                                Current
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className={`text-[11px] font-semibold ${
+                              isDark ? 'text-blue-400' : 'text-blue-600'
+                            }`}>
+                              {tier.rangeLabel}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedBadgeTier(tier);
+                                setDetailBadgeTier(tier);
+                              }}
+                              title={`View ${tier.name} rank details`}
+                              aria-label={`View ${tier.name} rank details`}
+                              className={`p-0.5 flex items-center justify-center transition-colors cursor-pointer ${
+                                isDark
+                                  ? 'text-blue-300 hover:text-white'
+                                  : 'text-blue-600 hover:text-blue-700'
+                              }`}
+                            >
+                              <Info className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <p className={`text-xs italic truncate mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                          &ldquo;{tier.motivation}&rdquo;
+                        </p>
+                        <div className="mt-1 flex items-center gap-1.5 text-[10px] font-bold">
+                          {isUnlocked ? (
+                            <span className="text-emerald-400">
+                              ✓ Rank Permanently Unlocked ({tier.badgeUnlockDay} Pts)
+                            </span>
+                          ) : (
+                            <span className={`inline-flex items-center gap-1 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
+                              <Lock className="w-3 h-3" />
+                              Unlocks Rank at {tier.badgeUnlockDay} Points
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className={`text-[11px] font-semibold ${
-                            isDark ? 'text-blue-400' : 'text-blue-600'
-                          }`}>
-                            {tier.rangeLabel}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedBadgeTier(tier);
-                              setDetailBadgeTier(tier);
-                            }}
-                            title={`View ${tier.name} rank details`}
-                            aria-label={`View ${tier.name} rank details`}
-                            className={`p-0.5 flex items-center justify-center transition-colors cursor-pointer ${
-                              isDark
-                                ? 'text-blue-300 hover:text-white'
-                                : 'text-blue-600 hover:text-blue-700'
-                            }`}
-                          >
-                            <Info className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                      <p className={`text-xs italic truncate mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                        &ldquo;{tier.motivation}&rdquo;
-                      </p>
-                      <div className="mt-1 flex items-center gap-1.5 text-[10px] font-bold">
-                        {isUnlocked ? (
-                          <span className="text-emerald-400">
-                            ✓ Rank Permanently Unlocked ({tier.badgeUnlockDay} Pts)
-                          </span>
-                        ) : (
-                          <span className={`inline-flex items-center gap-1 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
-                            <Lock className="w-3 h-3" />
-                            Unlocks Rank at {tier.badgeUnlockDay} Points
-                          </span>
-                        )}
                       </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
@@ -2106,7 +3237,7 @@ export function Profile({
       {detailBadgeTier && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/55 backdrop-blur-md animate-in fade-in duration-150">
           <div className="absolute inset-0" onClick={() => setDetailBadgeTier(null)} />
-          <div className={`relative w-full max-w-sm rounded-2xl border p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-150 ${
+          <div className={`relative w-full max-w-sm max-h-[90dvh] overflow-y-auto custom-scrollbar rounded-2xl border p-5 shadow-2xl z-10 animate-in zoom-in-95 duration-150 ${
             isDark ? 'bg-[#131D33] border-[#1E2B48] text-white' : 'bg-white border-slate-200 text-slate-900'
           }`}>
             <button
@@ -2232,3 +3363,65 @@ export function Profile({
     </div>
   );
 }
+
+function ProfilePermissionsButton({
+  isDark,
+  uid,
+  onOpen,
+}: {
+  isDark: boolean;
+  uid?: string | null;
+  onOpen: () => void;
+}) {
+  const [perms, setPerms] = useState(() => getDevicePermissions(uid));
+
+  useEffect(() => {
+    setPerms(getDevicePermissions(uid));
+    const onUpdate = () => setPerms(getDevicePermissions(uid));
+    window.addEventListener(APP_PERMISSIONS_EVENT, onUpdate);
+    return () => window.removeEventListener(APP_PERMISSIONS_EVENT, onUpdate);
+  }, [uid]);
+
+  const grantedCount =
+    (perms.autoUpdateAllowed ? 1 : 0) +
+    (perms.notificationsGranted ? 1 : 0) +
+    (perms.alarmPermissionGranted ? 1 : 0);
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={`w-full p-3.5 rounded-2xl flex items-center justify-between transition-all cursor-pointer ${
+        isDark
+          ? 'bg-[#131D33] hover:bg-[#1A2846] border border-blue-900/30'
+          : 'bg-slate-100 hover:bg-slate-200 border border-slate-200'
+      }`}
+    >
+      <div className="flex items-center gap-3">
+        <div
+          className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
+            grantedCount === 3
+              ? isDark
+                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-600'
+              : isDark
+              ? 'bg-blue-500/15 border-blue-500/30 text-blue-400'
+              : 'bg-blue-50 border-blue-200 text-blue-600'
+          }`}
+        >
+          <ShieldCheck className="w-4 h-4" />
+        </div>
+        <span className="text-sm font-semibold">App Permissions</span>
+      </div>
+      <div
+        className={`flex items-center gap-1.5 text-xs font-medium ${
+          isDark ? 'text-slate-400' : 'text-slate-600'
+        }`}
+      >
+        <span>{grantedCount === 3 ? 'All Allowed' : `${grantedCount}/3 Allowed`}</span>
+        <ChevronRight className="w-4 h-4" />
+      </div>
+    </button>
+  );
+}
+

@@ -32,8 +32,14 @@ interface Subject {
 
 export function StudyMaterials({ isDark, language, onBack }: StudyMaterialsProps) {
   const [subjects, setSubjects] = useState<Subject[]>(() => {
-    const saved = localStorage.getItem('study_materials');
-    return saved ? JSON.parse(saved) : [];
+    try {
+      const saved = localStorage.getItem('study_materials');
+      if (!saved) return [];
+      const parsed = JSON.parse(saved);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   });
   
   const [activeSubjectId, setActiveSubjectId] = useState<string | null>(null);
@@ -41,6 +47,11 @@ export function StudyMaterials({ isDark, language, onBack }: StudyMaterialsProps
 
   const [viewingFile, setViewingFile] = useState<NoteFile | null>(null);
   const [activeActionMenuId, setActiveActionMenuId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<{
+    message: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   // Close menu when clicking outside
   React.useEffect(() => {
@@ -74,11 +85,14 @@ export function StudyMaterials({ isDark, language, onBack }: StudyMaterialsProps
 
   const handleDeleteSubject = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    if (confirm('Are you sure you want to delete this subject and all its materials?')) {
-      const updated = subjects.filter(s => s.id !== id);
-      saveSubjects(updated);
-      if (activeSubjectId === id) setActiveSubjectId(null);
-    }
+    setConfirmAction({
+      message: translateTerm(language, 'Are you sure you want to delete this subject and all its materials?'),
+      onConfirm: () => {
+        const updated = subjects.filter(s => s.id !== id);
+        saveSubjects(updated);
+        if (activeSubjectId === id) setActiveSubjectId(null);
+      },
+    });
   };
 
   const handleAddModule = () => {
@@ -103,27 +117,31 @@ export function StudyMaterials({ isDark, language, onBack }: StudyMaterialsProps
 
   const handleDeleteModule = (e: React.MouseEvent, subjectId: string, moduleId: string) => {
     e.stopPropagation();
-    if (confirm('Are you sure you want to delete this module?')) {
-      const updated = subjects.map(s => {
-        if (s.id === subjectId) {
-          return {
-            ...s,
-            modules: s.modules.filter(m => m.id !== moduleId)
-          };
-        }
-        return s;
-      });
-      saveSubjects(updated);
-      if (activeModuleId === moduleId) setActiveModuleId(null);
-    }
+    setConfirmAction({
+      message: translateTerm(language, 'Are you sure you want to delete this module?'),
+      onConfirm: () => {
+        const updated = subjects.map(s => {
+          if (s.id === subjectId) {
+            return {
+              ...s,
+              modules: s.modules.filter(m => m.id !== moduleId)
+            };
+          }
+          return s;
+        });
+        saveSubjects(updated);
+        if (activeModuleId === moduleId) setActiveModuleId(null);
+      },
+    });
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, subjectId: string, moduleId: string) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     if (file.size > 5 * 1024 * 1024) {
-      alert('File size must be less than 5MB for local storage');
+      setNotice(translateTerm(language, 'File size must be less than 5MB for local storage'));
       return;
     }
 
@@ -160,10 +178,11 @@ export function StudyMaterials({ isDark, language, onBack }: StudyMaterialsProps
 
   const handleSubjectFileUpload = (e: React.ChangeEvent<HTMLInputElement>, subjectId: string) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
 
     if (file.size > 5 * 1024 * 1024) {
-      alert('File size must be less than 5MB for local storage');
+      setNotice(translateTerm(language, 'File size must be less than 5MB for local storage'));
       return;
     }
 
@@ -194,18 +213,21 @@ export function StudyMaterials({ isDark, language, onBack }: StudyMaterialsProps
   };
 
   const handleDeleteSubjectFile = (subjectId: string, fileId: string) => {
-    if (confirm('Delete this file?')) {
-      const updated = subjects.map(s => {
-        if (s.id === subjectId) {
-          return {
-            ...s,
-            files: (s.files || []).filter(f => f.id !== fileId)
-          };
-        }
-        return s;
-      });
-      saveSubjects(updated);
-    }
+    setConfirmAction({
+      message: translateTerm(language, 'Delete this file?'),
+      onConfirm: () => {
+        const updated = subjects.map(s => {
+          if (s.id === subjectId) {
+            return {
+              ...s,
+              files: (s.files || []).filter(f => f.id !== fileId)
+            };
+          }
+          return s;
+        });
+        saveSubjects(updated);
+      },
+    });
   };
 
   const getBlobUrl = (dataUrl: string) => {
@@ -273,30 +295,33 @@ export function StudyMaterials({ isDark, language, onBack }: StudyMaterialsProps
           return;
         }
       }
-      alert('Sharing files is not fully supported on this browser.');
+      setNotice(translateTerm(language, 'Sharing files is not fully supported on this browser.'));
     } catch (err) {
       console.error('Error sharing:', err);
     }
   };
 
   const handleDeleteFile = (subjectId: string, moduleId: string, fileId: string) => {
-    if (confirm('Delete this file?')) {
-      const updated = subjects.map(s => {
-        if (s.id === subjectId) {
-          return {
-            ...s,
-            modules: s.modules.map(m => {
-              if (m.id === moduleId) {
-                return { ...m, files: m.files.filter(f => f.id !== fileId) };
-              }
-              return m;
-            })
-          };
-        }
-        return s;
-      });
-      saveSubjects(updated);
-    }
+    setConfirmAction({
+      message: translateTerm(language, 'Delete this file?'),
+      onConfirm: () => {
+        const updated = subjects.map(s => {
+          if (s.id === subjectId) {
+            return {
+              ...s,
+              modules: s.modules.map(m => {
+                if (m.id === moduleId) {
+                  return { ...m, files: m.files.filter(f => f.id !== fileId) };
+                }
+                return m;
+              })
+            };
+          }
+          return s;
+        });
+        saveSubjects(updated);
+      },
+    });
   };
 
   const formatSize = (bytes: number) => {
@@ -363,6 +388,20 @@ export function StudyMaterials({ isDark, language, onBack }: StudyMaterialsProps
           </button>
         )}
       </div>
+
+      {notice && (
+        <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-sm text-amber-200">
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="rounded-lg p-1 hover:bg-white/10 transition-colors cursor-pointer"
+            title={translateTerm(language, 'Close')}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {activeModuleId && activeSubjectId ? (
@@ -445,10 +484,18 @@ export function StudyMaterials({ isDark, language, onBack }: StudyMaterialsProps
             ) : (
               <>
                 {subjects.find(s => s.id === activeSubjectId)?.modules.map(module => (
-                  <button
+                  <div
                     key={module.id}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setActiveModuleId(module.id)}
-                    className={`w-full flex items-center justify-between p-4 rounded-xl transition-all ${isDark ? 'bg-neutral-800/80 hover:bg-neutral-800' : 'bg-white hover:bg-neutral-50 shadow-sm'}`}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setActiveModuleId(module.id);
+                      }
+                    }}
+                    className={`w-full flex items-center justify-between p-4 rounded-xl transition-all cursor-pointer ${isDark ? 'bg-neutral-800/80 hover:bg-neutral-800' : 'bg-white hover:bg-neutral-50 shadow-sm'}`}
                   >
                     <div className="flex items-center gap-3">
                       <div className={`p-2.5 rounded-lg flex-shrink-0 ${isDark ? 'bg-blue-500/20 text-blue-400' : 'bg-blue-100 text-blue-600'}`}>
@@ -459,14 +506,15 @@ export function StudyMaterials({ isDark, language, onBack }: StudyMaterialsProps
                         <p className="text-sm opacity-60">{module.files.length} {translateTerm(language, 'files')}</p>
                       </div>
                     </div>
-                    <div 
+                    <button
+                      type="button"
                       onClick={(e) => handleDeleteModule(e, activeSubjectId, module.id)}
-                      className="p-2 -mr-2 rounded-full hover:bg-red-500/10 text-red-500/50 hover:text-red-500 transition-colors"
+                      className="p-2 -mr-2 rounded-full hover:bg-red-500/10 text-red-500/50 hover:text-red-500 transition-colors cursor-pointer"
                       title={translateTerm(language, 'Delete')}
                     >
                       <Trash2 className="w-5 h-5" />
-                    </div>
-                  </button>
+                    </button>
+                  </div>
                 ))}
                 
                 {subjects.find(s => s.id === activeSubjectId)?.files?.map(file => (
@@ -539,10 +587,18 @@ export function StudyMaterials({ isDark, language, onBack }: StudyMaterialsProps
               </div>
             ) : (
               subjects.map(subject => (
-                <button
+                <div
                   key={subject.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setActiveSubjectId(subject.id)}
-                  className={`w-full flex items-center justify-between p-4 rounded-xl transition-all ${isDark ? 'bg-neutral-800/80 hover:bg-neutral-800' : 'bg-white hover:bg-neutral-50 shadow-sm'}`}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActiveSubjectId(subject.id);
+                    }
+                  }}
+                  className={`w-full flex items-center justify-between p-4 rounded-xl transition-all cursor-pointer ${isDark ? 'bg-neutral-800/80 hover:bg-neutral-800' : 'bg-white hover:bg-neutral-50 shadow-sm'}`}
                 >
                   <div className="flex items-center gap-4">
                     <div className={`w-12 h-12 rounded-full overflow-hidden flex items-center justify-center font-bold text-xl shadow-inner ${isDark ? 'bg-neutral-800 text-white' : 'bg-neutral-200 text-black'}`}>
@@ -553,14 +609,15 @@ export function StudyMaterials({ isDark, language, onBack }: StudyMaterialsProps
                       <p className="text-sm opacity-60">{subject.modules.length} {translateTerm(language, 'modules')}</p>
                     </div>
                   </div>
-                  <div 
+                  <button
+                    type="button"
                     onClick={(e) => handleDeleteSubject(e, subject.id)}
-                    className="p-2 -mr-2 rounded-full hover:bg-red-500/10 text-red-500/50 hover:text-red-500 transition-colors"
+                    className="p-2 -mr-2 rounded-full hover:bg-red-500/10 text-red-500/50 hover:text-red-500 transition-colors cursor-pointer"
                     title={translateTerm(language, 'Delete')}
                   >
                     <Trash2 className="w-5 h-5" />
-                  </div>
-                </button>
+                  </button>
+                </div>
               ))
             )}
           </div>
@@ -632,6 +689,43 @@ export function StudyMaterials({ isDark, language, onBack }: StudyMaterialsProps
             ) : viewingFile.type === 'application/pdf' ? (
                <iframe src={viewingFile.url} className="w-full h-full bg-white rounded-xl border-0" />
             ) : null}
+          </div>
+        </div>
+      )}
+      {/* Confirmation Modal */}
+      {confirmAction && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 backdrop-blur-md p-4 animate-in fade-in duration-150"
+          onClick={() => setConfirmAction(null)}
+        >
+          <div
+            className={`w-full max-w-sm rounded-2xl p-5 shadow-2xl ${isDark ? 'bg-neutral-900 border border-neutral-800 text-white' : 'bg-white text-neutral-900'}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-bold text-base mb-2">{translateTerm(language, 'Confirm Action')}</h3>
+            <p className={`text-sm mb-5 ${isDark ? 'text-neutral-300' : 'text-neutral-600'}`}>
+              {confirmAction.message}
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                className={`flex-1 py-2.5 rounded-xl font-medium cursor-pointer ${isDark ? 'bg-neutral-800 text-white hover:bg-neutral-700' : 'bg-neutral-200 text-neutral-800 hover:bg-neutral-300'}`}
+              >
+                {translateTerm(language, 'Cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const fn = confirmAction.onConfirm;
+                  setConfirmAction(null);
+                  fn();
+                }}
+                className="flex-1 py-2.5 rounded-xl font-medium bg-red-600 text-white hover:bg-red-500 cursor-pointer"
+              >
+                {translateTerm(language, 'Delete')}
+              </button>
+            </div>
           </div>
         </div>
       )}

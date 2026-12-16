@@ -141,16 +141,6 @@ export const APP_THEMES: AppTheme[] = [
     previewColors: ['#DCD6CA', '#5E584E', '#67624A'],
   },
   {
-    id: 'light',
-    name: 'Clean Light',
-    mode: 'light',
-    bg: '#F8FAFC',
-    surface: '#FFFFFF',
-    card: '#F1F5F9',
-    accent: '#2563EB',
-    previewColors: ['#F8FAFC', '#E2E8F0', '#2563EB'],
-  },
-  {
     id: 'sky',
     name: 'Ocean Breeze',
     mode: 'light',

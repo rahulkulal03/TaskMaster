@@ -55,15 +55,14 @@ import {
 } from './offlineStore';
 import { getRankForStreak, RANK_TIERS, sanitizeBreakDates } from '../utils/ranking';
 import { isVerifiedAdminSession } from '../utils/admin';
+import { sanitizeAvatarUrl, sanitizeHttpUrl } from '../utils/urlSafety';
 
 function isCurrentUserVerified(uid: string): boolean {
   const fbUser = auth.currentUser;
   if (!fbUser || !uid) return false;
   const hasGoogle = fbUser.providerData.some((p) => p.providerId === 'google.com');
   const verified = Boolean(fbUser.emailVerified || hasGoogle);
-  if (!verified) return false;
-  if (fbUser.uid === uid) return true;
-  return isVerifiedAdminSession(fbUser);
+  return verified && fbUser.uid === uid;
 }
 
 function stripUndefined<T extends Record<string, any>>(obj: T): T {
@@ -98,9 +97,10 @@ function buildSanitizedProfileFields(uid: string, raw: Record<string, any>) {
     ...(raw.weightUnit === 'kg' || raw.weightUnit === 'lbs'
       ? { weightUnit: raw.weightUnit }
       : {}),
-    ...(typeof raw.avatarUrl === 'string' && raw.avatarUrl.length <= 350000
-      ? { avatarUrl: raw.avatarUrl }
-      : {}),
+    ...(() => {
+      const safeAvatar = sanitizeAvatarUrl(raw.avatarUrl);
+      return safeAvatar ? { avatarUrl: safeAvatar } : {};
+    })(),
     authProvider:
       raw.authProvider === 'google' || raw.authProvider === 'both' ? raw.authProvider : 'password',
     isProfileCreated: Boolean(raw.isProfileCreated),
@@ -695,6 +695,28 @@ export async function executeCloudMutation(op: QueuedOfflineMutation): Promise<v
       if (!snap.exists()) {
         await setDoc(ref, {
           ...fullAct,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return;
+    }
+    case 'leaderboard_sync': {
+      await ensureUserRootExists(uid, {
+        username: payload.username,
+      });
+      const clean = buildSanitizedLeaderboardFields(uid, payload);
+      const ref = doc(db, 'leaderboard', uid);
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        const { uid: _u, ...updatable } = clean;
+        await updateDoc(ref, {
+          ...updatable,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          ...clean,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -1588,30 +1610,22 @@ export async function syncPublicLeaderboardEntry(
     unlockedBadgeCount?: number;
   }
 ): Promise<'synced' | 'skipped' | 'offline' | 'permission_denied'> {
-  if (!uid || !isCurrentUserVerified(uid)) return 'skipped';
-  if (isOfflineNow()) return 'offline';
+  if (!uid) return 'skipped';
 
   const clean = buildSanitizedLeaderboardFields(uid, payload);
   try {
-    await ensureUserRootExists(uid, { username: clean.username });
-    const ref = doc(db, 'leaderboard', uid);
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      const { uid: _u, ...updatable } = clean;
-      await updateDoc(ref, {
-        ...updatable,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(ref, {
-        ...clean,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    return 'synced';
+    // Always store the latest leaderboard snapshot locally first, then sync to Firestore
+    const outcome = await enqueueAndSyncCloudMutation(
+      uid,
+      `leaderboard_${uid}`,
+      'Update leaderboard stats',
+      'leaderboard_sync',
+      clean
+    );
+    return outcome === 'synced' ? 'synced' : 'offline';
   } catch (error) {
     if (isFirestorePermissionError(error)) {
+      await removeOfflineMutation(uid, `leaderboard_${uid}`).catch(() => undefined);
       console.warn(`Leaderboard sync skipped due to Firestore rules on leaderboard/${uid}.`);
       return 'permission_denied';
     }
@@ -1694,29 +1708,19 @@ export interface AdminUserAccountSummary {
   lastLoginAt?: string;
   createdAt?: string;
   updatedAt?: string;
-  leaderboard?: LeaderboardEntry | null;
 }
 
 export interface AdminUserFullDetails {
   summary: AdminUserAccountSummary;
-  preferences: Record<string, any> | null;
-  breakSettings: BreakSettings | null;
-  rankingStats: Record<string, any> | null;
   activeTasks: Task[];
   archivedTasks: Task[];
   completions: Completions;
   reminders: Reminder[];
-  workouts: Workout[];
-  bodyMeasurements: BodyMeasurementEntry[];
-  goals: GoalItem[];
-  achievements: Record<string, AchievementRecord>;
-  activities: ActivityLogItem[];
 }
 
 function mapRawUserDocToSummary(
   docId: string,
-  data: Record<string, any>,
-  leaderboard?: LeaderboardEntry | null
+  data: Record<string, any>
 ): AdminUserAccountSummary {
   const uid = String(data.uid || docId);
   return {
@@ -1733,7 +1737,7 @@ function mapRawUserDocToSummary(
     weight: typeof data.weight === 'string' ? data.weight : undefined,
     weightUnit:
       data.weightUnit === 'lbs' || data.weightUnit === 'kg' ? data.weightUnit : undefined,
-    avatarUrl: typeof data.avatarUrl === 'string' ? data.avatarUrl : undefined,
+    avatarUrl: sanitizeAvatarUrl(data.avatarUrl),
     authProvider:
       data.authProvider === 'google' || data.authProvider === 'both'
         ? data.authProvider
@@ -1745,7 +1749,6 @@ function mapRawUserDocToSummary(
     lastLoginAt: typeof data.lastLoginAt === 'string' ? data.lastLoginAt : undefined,
     createdAt: timestampToIso(data.createdAt),
     updatedAt: timestampToIso(data.updatedAt),
-    leaderboard: leaderboard || null,
   };
 }
 
@@ -1771,24 +1774,12 @@ export async function fetchAllUsersForAdmin(): Promise<{
   }
 
   const runDirectoryFetch = async () => {
-    const [usersSnap, leaderboardRes] = await Promise.all([
-      getDocs(query(collection(db, 'users'), limit(250))),
-      fetchWorldLeaderboard(250).catch(() => ({
-        entries: [] as LeaderboardEntry[],
-        source: 'error' as const,
-      })),
-    ]);
-
-    const lbMap = new Map<string, LeaderboardEntry>();
-    for (const entry of leaderboardRes.entries) {
-      lbMap.set(entry.uid, entry);
-    }
+    const usersSnap = await getDocs(query(collection(db, 'users'), limit(250)));
 
     return usersSnap.docs
       .map((d) => {
         const data = d.data({ serverTimestamps: 'estimate' });
-        const uid = String(data.uid || d.id);
-        return mapRawUserDocToSummary(d.id, data, lbMap.get(uid) || null);
+        return mapRawUserDocToSummary(d.id, data);
       })
       .sort((a, b) => {
         const aTime = a.lastLoginAt || a.updatedAt || a.createdAt || '';
@@ -1810,53 +1801,16 @@ export async function fetchAllUsersForAdmin(): Promise<{
         return { users, source: 'cloud' };
       } catch (retryError) {
         if (isFirestorePermissionError(retryError)) {
-          // Best-effort fallback: load the admin's own profile doc and public leaderboard entries
           const fallbackUsers: AdminUserAccountSummary[] = [];
           try {
-            const [ownSnap, lbRes] = await Promise.all([
-              getDoc(doc(db, 'users', fbUser.uid)).catch(() => null),
-              fetchWorldLeaderboard(250).catch(() => ({
-                entries: [] as LeaderboardEntry[],
-                source: 'error' as const,
-              })),
-            ]);
-            const lbMap = new Map<string, LeaderboardEntry>();
-            for (const entry of lbRes.entries) {
-              lbMap.set(entry.uid, entry);
-            }
+            const ownSnap = await getDoc(doc(db, 'users', fbUser.uid)).catch(() => null);
             if (ownSnap && ownSnap.exists()) {
               fallbackUsers.push(
                 mapRawUserDocToSummary(
                   ownSnap.id,
-                  ownSnap.data({ serverTimestamps: 'estimate' }),
-                  lbMap.get(fbUser.uid) || null
+                  ownSnap.data({ serverTimestamps: 'estimate' })
                 )
               );
-            } else {
-              fallbackUsers.push({
-                uid: fbUser.uid,
-                username: (fbUser.email || 'admin').split('@')[0],
-                displayName: fbUser.displayName || fbUser.email || 'Admin',
-                email: fbUser.email || '',
-                authProvider: 'password',
-                isProfileCreated: true,
-                onboardingCompleted: true,
-                leaderboard: lbMap.get(fbUser.uid) || null,
-              });
-            }
-            for (const entry of lbRes.entries) {
-              if (entry.uid === fbUser.uid) continue;
-              fallbackUsers.push({
-                uid: entry.uid,
-                username: entry.username,
-                displayName: `@${entry.username}`,
-                email: '',
-                authProvider: 'password',
-                isProfileCreated: true,
-                onboardingCompleted: true,
-                updatedAt: entry.updatedAt,
-                leaderboard: entry,
-              });
             }
           } catch {
             // Ignore fallback errors; banner still guides the admin to publish rules
@@ -1938,30 +1892,10 @@ export async function fetchAdminUserFullDetails(
       };
     }
 
-    const [
-      prefsSnap,
-      breakSnap,
-      rankingSnap,
-      habitsSnap,
-      completionsSnap,
-      remindersSnap,
-      workoutsSnap,
-      measurementsSnap,
-      goalsSnap,
-      achievementsSnap,
-      activitiesSnap,
-    ] = await Promise.all([
-      getDoc(doc(db, 'users', targetUid, 'preferences', 'current')),
-      getDoc(doc(db, 'users', targetUid, 'breakSettings', 'current')),
-      getDoc(doc(db, 'users', targetUid, 'rankingStats', 'current')),
+    const [habitsSnap, completionsSnap, remindersSnap] = await Promise.all([
       getDocs(query(collection(db, 'users', targetUid, 'habits'), limit(500))),
       getDocs(query(collection(db, 'users', targetUid, 'completions'), limit(500))),
       getDocs(query(collection(db, 'users', targetUid, 'reminders'), limit(500))),
-      getDocs(query(collection(db, 'users', targetUid, 'workouts'), limit(500))),
-      getDocs(query(collection(db, 'users', targetUid, 'bodyMeasurements'), limit(500))),
-      getDocs(query(collection(db, 'users', targetUid, 'goals'), limit(500))),
-      getDocs(query(collection(db, 'users', targetUid, 'achievements'), limit(500))),
-      getDocs(query(collection(db, 'users', targetUid, 'activities'), limit(500))),
     ]);
 
     const rawProfile = userSnap.data({ serverTimestamps: 'estimate' });
@@ -2018,106 +1952,14 @@ export async function fetchAdminUserFullDetails(
       };
     });
 
-    const workouts: Workout[] = workoutsSnap.docs
-      .map((d) => {
-        const data = d.data();
-        return {
-          id: data.id || d.id,
-          name: data.name,
-          date: data.date,
-          completed: data.completed,
-          exercises: Array.isArray(data.exercises) ? data.exercises : [],
-        } as Workout;
-      })
-      .sort((a, b) => b.date.localeCompare(a.date));
-
-    const bodyMeasurements: BodyMeasurementEntry[] = measurementsSnap.docs
-      .map((d) => {
-        const data = d.data({ serverTimestamps: 'estimate' });
-        return {
-          id: data.id || d.id,
-          date: data.date,
-          unit: data.unit === 'cm' ? 'cm' : 'in',
-          measurements: data.measurements || {},
-          previousMeasurements: data.previousMeasurements,
-          notes: data.notes,
-          createdAt: timestampToIso(data.createdAt),
-        } as BodyMeasurementEntry;
-      })
-      .sort((a, b) => b.date.localeCompare(a.date));
-
-    const goals: GoalItem[] = goalsSnap.docs.map((d) => {
-      const data = d.data({ serverTimestamps: 'estimate' });
-      return {
-        id: data.id || d.id,
-        uid: data.uid || targetUid,
-        title: data.title,
-        description: data.description || '',
-        category: data.category,
-        targetDate: data.targetDate,
-        priority: data.priority,
-        progress: Number(data.progress) || 0,
-        completed: Boolean(data.completed),
-        createdAt: data.clientCreatedAt || timestampToIso(data.createdAt),
-        updatedAt: timestampToIso(data.updatedAt),
-      };
-    });
-
-    const achievements: Record<string, AchievementRecord> = {};
-    achievementsSnap.docs.forEach((d) => {
-      const data = d.data({ serverTimestamps: 'estimate' });
-      const achId = data.id || d.id;
-      achievements[achId] = {
-        id: achId,
-        uid: data.uid || targetUid,
-        achievementType: data.achievementType,
-        title: data.title,
-        description: data.description,
-        unlocked: Boolean(data.unlocked),
-        unlockedAt: data.unlockedAt ?? null,
-        createdAt: timestampToIso(data.createdAt),
-      };
-    });
-
-    const activities: ActivityLogItem[] = activitiesSnap.docs
-      .map((d) => {
-        const data = d.data({ serverTimestamps: 'estimate' });
-        return {
-          id: data.id || d.id,
-          uid: data.uid || targetUid,
-          activityType: data.activityType,
-          description: data.description,
-          date: data.date,
-          metadata: data.metadata,
-          createdAt: timestampToIso(data.createdAt),
-        };
-      })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-
-    const breakData = breakSnap.exists() ? breakSnap.data() : null;
-    const breakSettings: BreakSettings | null = breakData
-      ? {
-          sundayBreakEnabled: Boolean(breakData.sundayBreakEnabled),
-          breakDates: sanitizeBreakDates(breakData.breakDates || []),
-        }
-      : null;
-
     return {
       source: 'cloud',
       details: {
         summary,
-        preferences: prefsSnap.exists() ? prefsSnap.data({ serverTimestamps: 'estimate' }) : null,
-        breakSettings,
-        rankingStats: rankingSnap.exists() ? rankingSnap.data({ serverTimestamps: 'estimate' }) : null,
         activeTasks,
         archivedTasks,
         completions,
         reminders,
-        workouts,
-        bodyMeasurements,
-        goals,
-        achievements,
-        activities,
       },
     };
   };
@@ -2169,50 +2011,6 @@ export async function fetchAdminUserFullDetails(
         firstError instanceof Error ? firstError.message : 'Failed to load user details.',
     };
   }
-}
-
-export async function loadTargetUserCloudBundleForAdmin(
-  targetUid: string
-): Promise<HydratedCloudBundle | null> {
-  const res = await fetchAdminUserFullDetails(targetUid);
-  if (res.source !== 'cloud' || !res.details) {
-    return null;
-  }
-  const { details } = res;
-  return {
-    profile: {
-      uid: details.summary.uid,
-      username: details.summary.username,
-      displayName: details.summary.displayName,
-      firstName: details.summary.firstName || '',
-      lastName: details.summary.lastName || '',
-      email: details.summary.email,
-      dob: details.summary.dob || '',
-      gender: details.summary.gender || '',
-      height: details.summary.height || '',
-      heightUnit: details.summary.heightUnit || 'cm',
-      weight: details.summary.weight || '',
-      weightUnit: details.summary.weightUnit || 'kg',
-      avatarUrl: details.summary.avatarUrl || '',
-      authProvider: details.summary.authProvider,
-      isProfileCreated: details.summary.isProfileCreated,
-      onboardingCompleted: details.summary.onboardingCompleted,
-      accountCreatedAt: details.summary.accountCreatedAt || details.summary.createdAt || '',
-      lastLoginAt: details.summary.lastLoginAt || '',
-    },
-    preferences: details.preferences,
-    breakSettings: details.breakSettings,
-    rankingStats: details.rankingStats,
-    tasks: details.activeTasks,
-    completions: details.completions,
-    reminders: details.reminders,
-    workouts: details.workouts,
-    bodyMeasurements: details.bodyMeasurements,
-    goals: details.goals,
-    achievements: details.achievements,
-    activities: details.activities,
-    fromServerOrCache: true,
-  };
 }
 
 export type FeedbackCategory = 'bug' | 'wrong_data' | 'idea' | 'other';
@@ -2284,8 +2082,31 @@ export async function submitAppFeedback(input: {
   const email = String(input.email || fbUser?.email || '').slice(0, 254);
 
   const appVersion = getInstalledAppVersion();
-  let syncedToCloud = false;
+  const createdAtIso = new Date().toISOString();
 
+  // 1. Always save locally first so feedback is never lost on offline/interrupted connections
+  try {
+    const existing = readLocalFeedbackItems();
+    const nextItem: AppFeedbackItem = {
+      id: feedbackId,
+      uid,
+      username: username || undefined,
+      email: email || undefined,
+      category,
+      message: cleanMessage,
+      appVersion,
+      status: 'new',
+      createdAtIso,
+      syncedToCloud: false,
+    };
+    const nextList = [nextItem, ...existing].slice(0, 100);
+    localStorage.setItem(LOCAL_FEEDBACK_STORAGE_KEY, JSON.stringify(nextList));
+  } catch {
+    // Ignore localStorage quota failures
+  }
+
+  // 2. Then attempt to sync the saved local record to Firestore
+  let syncedToCloud = false;
   if (!isOfflineNow() && fbUser && isCurrentUserVerified(fbUser.uid)) {
     try {
       await setDoc(doc(db, 'feedback', feedbackId), {
@@ -2306,7 +2127,7 @@ export async function submitAppFeedback(input: {
         // Fallback to user's own activity feed if /feedback rules aren't published yet
         try {
           await ensureUserRootExists(fbUser.uid);
-          const dateStr = normalizeDateStr(new Date().toISOString().slice(0, 10));
+          const dateStr = normalizeDateStr(createdAtIso.slice(0, 10));
           const categoryLabel = category.replace('_', ' ').toUpperCase();
           await setDoc(doc(db, 'users', fbUser.uid, 'activities', feedbackId), {
             id: feedbackId,
@@ -2329,27 +2150,28 @@ export async function submitAppFeedback(input: {
     }
   }
 
-  try {
-    const existing = readLocalFeedbackItems();
-    const nextItem: AppFeedbackItem = {
-      id: feedbackId,
-      uid,
-      username: username || undefined,
-      email: email || undefined,
-      category,
-      message: cleanMessage,
-      appVersion,
-      status: 'new',
-      createdAtIso: new Date().toISOString(),
-      syncedToCloud,
-    };
-    const nextList = [nextItem, ...existing].slice(0, 100);
-    localStorage.setItem(LOCAL_FEEDBACK_STORAGE_KEY, JSON.stringify(nextList));
-  } catch {
-    // Ignore localStorage quota failures
+  if (syncedToCloud) {
+    try {
+      const latest = readLocalFeedbackItems();
+      const updated = latest.map((entry) =>
+        entry.id === feedbackId ? { ...entry, uid: fbUser?.uid || uid, syncedToCloud: true } : entry
+      );
+      localStorage.setItem(LOCAL_FEEDBACK_STORAGE_KEY, JSON.stringify(updated));
+    } catch {
+      // Ignore localStorage quota failures
+    }
   }
 
   return { ok: true, id: feedbackId, syncedToCloud };
+}
+
+export function hasPendingOfflineFeedback(uid?: string | null): boolean {
+  const localItems = readLocalFeedbackItems();
+  return localItems.some(
+    (item) =>
+      !item.syncedToCloud &&
+      (!uid || item.uid === uid || item.uid === 'local_user')
+  );
 }
 
 export async function syncPendingOfflineFeedback(): Promise<number> {
@@ -2708,7 +2530,7 @@ export function readLocalPublishedRelease(): AppReleaseInfo | null {
     return {
       version: normalizeAppVersion(parsed.version),
       notes: String(parsed.notes || ''),
-      downloadUrl: typeof parsed.downloadUrl === 'string' && parsed.downloadUrl ? parsed.downloadUrl : undefined,
+      downloadUrl: sanitizeHttpUrl(parsed.downloadUrl),
       forceNotice: Boolean(parsed.forceNotice ?? true),
       publishedBy: typeof parsed.publishedBy === 'string' ? parsed.publishedBy : undefined,
       updatedAtIso: typeof parsed.updatedAtIso === 'string' ? parsed.updatedAtIso : new Date().toISOString(),
@@ -2757,8 +2579,14 @@ export async function publishAppReleaseForAdmin(input: {
   }
 
   const rawUrl = String(input.downloadUrl || '').trim().slice(0, 500);
-  const cleanUrl =
-    rawUrl && /^https?:\/\//i.test(rawUrl) ? rawUrl : undefined;
+  const cleanUrl = sanitizeHttpUrl(rawUrl);
+  if (rawUrl && (!cleanUrl || (!cleanUrl.startsWith('https://') && !/^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(cleanUrl)))) {
+    return {
+      ok: false,
+      syncedToCloud: false,
+      error: 'Download URL must use a valid https:// address.',
+    };
+  }
   const forceNotice = input.forceNotice ?? true;
 
   const fbUser = auth.currentUser;
@@ -2840,7 +2668,7 @@ export async function fetchLatestAppRelease(): Promise<AppReleaseInfo | null> {
     const cloudRelease: AppReleaseInfo = {
       version: normalizeAppVersion(String(data.version || DEFAULT_APP_VERSION)),
       notes: String(data.notes || ''),
-      downloadUrl: typeof data.downloadUrl === 'string' && data.downloadUrl ? data.downloadUrl : undefined,
+      downloadUrl: sanitizeHttpUrl(data.downloadUrl),
       forceNotice: Boolean(data.forceNotice ?? true),
       publishedBy: typeof data.publishedBy === 'string' ? data.publishedBy : undefined,
       updatedAtIso: timestampToIso(data.updatedAt),
@@ -2892,10 +2720,7 @@ export function subscribeAppRelease(
         const cloudRelease: AppReleaseInfo = {
           version: normalizeAppVersion(String(data.version || DEFAULT_APP_VERSION)),
           notes: String(data.notes || ''),
-          downloadUrl:
-            typeof data.downloadUrl === 'string' && data.downloadUrl
-              ? data.downloadUrl
-              : undefined,
+          downloadUrl: sanitizeHttpUrl(data.downloadUrl),
           forceNotice: Boolean(data.forceNotice ?? true),
           publishedBy: typeof data.publishedBy === 'string' ? data.publishedBy : undefined,
           updatedAtIso: timestampToIso(data.updatedAt),

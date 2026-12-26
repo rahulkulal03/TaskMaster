@@ -29,11 +29,14 @@ export interface PublicUser {
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const ACCOUNTS_FILE = path.resolve(DATA_DIR, 'accounts.json');
 
-// Session signing secret: process.env.SESSION_SECRET with an in-memory random fallback
-const RUNTIME_SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16
-    ? process.env.SESSION_SECRET.trim()
-    : crypto.randomBytes(32).toString('hex');
+function loadSessionSecret(): string {
+  const fromEnv = (process.env.SESSION_SECRET || '').trim();
+  if (fromEnv.length >= 32) return fromEnv;
+  // Ephemeral in-memory fallback (never writes signing keys to disk)
+  return crypto.randomBytes(32).toString('hex');
+}
+
+const RUNTIME_SESSION_SECRET = loadSessionSecret();
 
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const COMPLETION_TTL_MS = 15 * 60 * 1000; // 15 minutes
@@ -64,9 +67,9 @@ async function readAccounts(): Promise<StoredAccount[]> {
 }
 
 async function writeAccounts(accounts: StoredAccount[]): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
   const tempPath = `${ACCOUNTS_FILE}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  await fs.writeFile(tempPath, JSON.stringify(accounts, null, 2), 'utf8');
+  await fs.writeFile(tempPath, JSON.stringify(accounts, null, 2), { encoding: 'utf8', mode: 0o600 });
   await fs.rename(tempPath, ACCOUNTS_FILE);
 }
 
@@ -115,8 +118,8 @@ export function validatePassword(raw: unknown): { ok: true; password: string } |
   if (typeof raw !== 'string') {
     return { ok: false, error: 'Password is required' };
   }
-  if (raw.length < 6) {
-    return { ok: false, error: 'Password must be at least 6 characters' };
+  if (raw.length < 8) {
+    return { ok: false, error: 'Password must be at least 8 characters' };
   }
   if (raw.length > 128) {
     return { ok: false, error: 'Password must be 128 characters or fewer' };
@@ -273,17 +276,23 @@ export async function isUsernameAvailable(rawUsername: string): Promise<{ availa
     : { available: true };
 }
 
+function validationError(message: string): Error & { statusCode: number } {
+  const err = new Error(message) as Error & { statusCode: number };
+  err.statusCode = 400;
+  return err;
+}
+
 export async function registerAccount(params: {
   username: string;
   email: string;
   password: string;
 }): Promise<{ user: PublicUser; token: string }> {
   const uCheck = validateUsername(params.username);
-  if (!uCheck.ok) throw new Error(uCheck.error);
+  if (!uCheck.ok) throw validationError(uCheck.error);
   const eCheck = validateEmail(params.email);
-  if (!eCheck.ok) throw new Error(eCheck.error);
+  if (!eCheck.ok) throw validationError(eCheck.error);
   const pCheck = validatePassword(params.password);
-  if (!pCheck.ok) throw new Error(pCheck.error);
+  if (!pCheck.ok) throw validationError(pCheck.error);
 
   const passwordHash = await hashPassword(pCheck.password);
 
@@ -384,9 +393,9 @@ export async function completeGoogleRegistration(params: {
   password: string;
 }): Promise<{ user: PublicUser; token: string }> {
   const uCheck = validateUsername(params.username);
-  if (!uCheck.ok) throw new Error(uCheck.error);
+  if (!uCheck.ok) throw validationError(uCheck.error);
   const pCheck = validatePassword(params.password);
-  if (!pCheck.ok) throw new Error(pCheck.error);
+  if (!pCheck.ok) throw validationError(pCheck.error);
 
   const normalizedEmail = params.profile.email.trim().toLowerCase();
   const passwordHash = await hashPassword(pCheck.password);

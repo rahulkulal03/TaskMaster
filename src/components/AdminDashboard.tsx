@@ -1,30 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
   AlertCircle,
   ArrowUpCircle,
-  Award,
   Bell,
-  Calendar,
   Check,
   CheckCircle2,
-  Clock,
   Code2,
   Copy,
-  Dumbbell,
   ExternalLink,
-  Flame,
   Layers,
   ListChecks,
   LogOut,
   MessageSquare,
   RefreshCw,
-  Ruler,
   Search,
   Shield,
   Sparkles,
   Star,
-  Target,
   Trash2,
   User,
   Users,
@@ -44,22 +36,20 @@ import {
   readLocalPublishedRelease,
   updateFeedbackStatusForAdmin,
 } from '../services/firestoreSync';
-import { getRankForStreak, RANK_TIERS } from '../utils/ranking';
 import { formatTime12Hour } from '../services/localSync';
+import { sanitizeAvatarUrl } from '../utils/urlSafety';
 import { AdminNewUpdateModal } from './AdminNewUpdateModal';
 
 interface AdminDashboardProps {
   adminEmail: string;
   adminUid: string;
   isDark: boolean;
-  accessingUid: string | null;
-  onAccessUserAccount: (user: AdminUserAccountSummary) => void;
   onSwitchToPersonal: () => void;
   onLogout: () => void;
   onPreviewAppUpdate?: (release: AppReleaseInfo) => void;
 }
 
-type InspectorTab = 'overview' | 'habits' | 'fitness' | 'goals' | 'activity';
+type InspectorTab = 'profile' | 'tasks' | 'reminders';
 type DirectoryFilter = 'all' | 'complete' | 'pending';
 
 function formatShortDate(iso?: string): string {
@@ -90,8 +80,6 @@ export function AdminDashboard({
   adminEmail,
   adminUid,
   isDark,
-  accessingUid,
-  onAccessUserAccount,
   onSwitchToPersonal,
   onLogout,
   onPreviewAppUpdate,
@@ -110,7 +98,7 @@ export function AdminDashboard({
   const [detailsByUid, setDetailsByUid] = useState<Record<string, AdminUserFullDetails>>({});
   const [loadingDetailsUid, setLoadingDetailsUid] = useState<string | null>(null);
   const [detailsError, setDetailsError] = useState<string | null>(null);
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('overview');
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('profile');
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [rulesCopied, setRulesCopied] = useState(false);
   const [showRulesPreview, setShowRulesPreview] = useState(false);
@@ -249,8 +237,7 @@ export function AdminDashboard({
     const total = users.length;
     const completedProfiles = users.filter((u) => u.isProfileCreated).length;
     const onboarded = users.filter((u) => u.onboardingCompleted).length;
-    const rankedUsers = users.filter((u) => (u.leaderboard?.rankPoints || 0) > 0).length;
-    return { total, completedProfiles, onboarded, rankedUsers };
+    return { total, completedProfiles, onboarded };
   }, [users]);
 
   const surface = isDark
@@ -273,7 +260,7 @@ export function AdminDashboard({
           <Users className={`w-10 h-10 mb-3 ${mutedText}`} />
           <p className="text-sm font-semibold">Select a user account</p>
           <p className={`text-xs mt-1 max-w-xs ${mutedText}`}>
-            Choose any registered user from the directory to inspect their full profile, habits, workouts, goals, measurements, and activity logs.
+            Choose any user from the directory to view their profile data, daily tasks, and reminders in read-only mode.
           </p>
         </div>
       ) : (
@@ -292,9 +279,9 @@ export function AdminDashboard({
                     : 'bg-blue-50 border-blue-200 text-blue-700'
                 }`}
               >
-                {selectedSummary.avatarUrl ? (
+                {sanitizeAvatarUrl(selectedSummary.avatarUrl) ? (
                   <img
-                    src={selectedSummary.avatarUrl}
+                    src={sanitizeAvatarUrl(selectedSummary.avatarUrl)}
                     alt={selectedSummary.displayName}
                     className="w-full h-full object-cover"
                   />
@@ -329,6 +316,15 @@ export function AdminDashboard({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <span
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
+                  isDark
+                    ? 'bg-[#0B1120] border-blue-900/40 text-blue-300'
+                    : 'bg-blue-50 border-blue-200 text-blue-700'
+                }`}
+              >
+                Read-Only
+              </span>
               <button
                 type="button"
                 onClick={() => void loadUserDetails(selectedSummary.uid, true)}
@@ -350,20 +346,6 @@ export function AdminDashboard({
 
               <button
                 type="button"
-                onClick={() => onAccessUserAccount(selectedSummary)}
-                disabled={accessingUid === selectedSummary.uid}
-                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.99] disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>
-                  {accessingUid === selectedSummary.uid
-                    ? 'Opening Account...'
-                    : 'Access User Account'}
-                </span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => setMobileInspectorOpen(false)}
                 className={`lg:hidden p-2 rounded-xl border cursor-pointer ${
                   isDark
@@ -377,7 +359,7 @@ export function AdminDashboard({
             </div>
           </div>
 
-          {/* Inspector Sub-tabs */}
+          {/* Inspector Sub-tabs (Strictly Profile Data, Daily Tasks, Reminders) */}
           <div
             className={`px-4 py-2 border-b flex items-center gap-1.5 overflow-x-auto custom-scrollbar shrink-0 ${
               isDark ? 'border-blue-900/30 bg-[#0F172A]/60' : 'border-slate-200 bg-slate-50/70'
@@ -385,11 +367,9 @@ export function AdminDashboard({
           >
             {(
               [
-                { id: 'overview', label: 'Overview & Settings', icon: User },
-                { id: 'habits', label: 'Habits', icon: ListChecks },
-                { id: 'fitness', label: 'Workouts & Body', icon: Dumbbell },
-                { id: 'goals', label: 'Goals & Reminders', icon: Target },
-                { id: 'activity', label: 'Rank & Activity', icon: Activity },
+                { id: 'profile', label: 'Profile Data', icon: User },
+                { id: 'tasks', label: 'Daily Tasks', icon: ListChecks },
+                { id: 'reminders', label: 'Reminders', icon: Bell },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -432,26 +412,18 @@ export function AdminDashboard({
               >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-semibold">Unable to inspect full user records</p>
+                  <p className="font-semibold">Unable to inspect user records</p>
                   <p className="mt-1 opacity-90">{detailsError}</p>
                 </div>
               </div>
             ) : selectedDetails ? (
               <>
-                {/* Quick Collection Counts */}
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {/* Quick Collection Counts (Scoped to Daily Tasks & Reminders) */}
+                <div className="grid grid-cols-3 gap-2">
                   {[
-                    {
-                      label: 'Habits',
-                      value: `${selectedDetails.activeTasks.length} (${selectedDetails.archivedTasks.length} arch)`,
-                    },
-                    { label: 'Workouts', value: String(selectedDetails.workouts.length) },
-                    { label: 'Body Logs', value: String(selectedDetails.bodyMeasurements.length) },
-                    {
-                      label: 'Goals / Rem',
-                      value: `${selectedDetails.goals.length} / ${selectedDetails.reminders.length}`,
-                    },
-                    { label: 'Activities', value: String(selectedDetails.activities.length) },
+                    { label: 'Active Daily Tasks', value: String(selectedDetails.activeTasks.length) },
+                    { label: 'Archived Tasks', value: String(selectedDetails.archivedTasks.length) },
+                    { label: 'Reminders', value: String(selectedDetails.reminders.length) },
                   ].map((item) => (
                     <div key={item.label} className={`rounded-xl border px-3 py-2 ${subSurface}`}>
                       <div className={`text-[10px] font-bold uppercase tracking-wider ${mutedText}`}>
@@ -462,12 +434,12 @@ export function AdminDashboard({
                   ))}
                 </div>
 
-                {inspectorTab === 'overview' && (
+                {inspectorTab === 'profile' && (
                   <div className="space-y-4">
                     <section className={`rounded-xl border p-4 ${subSurface}`}>
                       <h3 className="text-xs font-bold uppercase tracking-wider mb-3 flex items-center gap-1.5">
                         <User className="w-3.5 h-3.5 text-blue-500" />
-                        <span>Profile &amp; Account Metadata</span>
+                        <span>Profile Data</span>
                       </h3>
                       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
                         {[
@@ -496,10 +468,8 @@ export function AdminDashboard({
                           ],
                           ['Auth Provider', selectedDetails.summary.authProvider],
                           [
-                            'Profile / Onboarding',
-                            `${selectedDetails.summary.isProfileCreated ? 'Profile Complete' : 'Incomplete'} · ${
-                              selectedDetails.summary.onboardingCompleted ? 'Onboarded' : 'Pending Guide'
-                            }`,
+                            'Profile Status',
+                            selectedDetails.summary.isProfileCreated ? 'Profile Complete' : 'Incomplete',
                           ],
                           ['Account Created', formatDateTime(selectedDetails.summary.accountCreatedAt || selectedDetails.summary.createdAt)],
                           ['Last Login', formatDateTime(selectedDetails.summary.lastLoginAt)],
@@ -511,91 +481,17 @@ export function AdminDashboard({
                         ))}
                       </dl>
                     </section>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <section className={`rounded-xl border p-4 ${subSurface}`}>
-                        <h3 className="text-xs font-bold uppercase tracking-wider mb-3">
-                          Preferences
-                        </h3>
-                        {selectedDetails.preferences ? (
-                          <dl className="space-y-2 text-xs">
-                            {[
-                              ['Theme', selectedDetails.preferences.selectedTheme],
-                              ['Language', selectedDetails.preferences.selectedLanguage],
-                              ['Alarm Tone', selectedDetails.preferences.alarmTone],
-                              [
-                                'Custom Ringtone',
-                                selectedDetails.preferences.customRingtoneName || 'None',
-                              ],
-                              [
-                                'Badge Reveal',
-                                selectedDetails.preferences.selectedBadgeAnimation,
-                              ],
-                            ].map(([k, v]) => (
-                              <div key={String(k)} className="flex items-center justify-between gap-2">
-                                <dt className={mutedText}>{k}</dt>
-                                <dd className="font-semibold truncate">{String(v || '—')}</dd>
-                              </div>
-                            ))}
-                          </dl>
-                        ) : (
-                          <p className={`text-xs ${mutedText}`}>No custom preferences saved.</p>
-                        )}
-                      </section>
-
-                      <section className={`rounded-xl border p-4 ${subSurface}`}>
-                        <h3 className="text-xs font-bold uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-rose-500" />
-                          <span>Break Settings</span>
-                        </h3>
-                        {selectedDetails.breakSettings ? (
-                          <div className="space-y-2 text-xs">
-                            <div className="flex items-center justify-between">
-                              <span className={mutedText}>Sunday Break</span>
-                              <span className="font-semibold">
-                                {selectedDetails.breakSettings.sundayBreakEnabled ? 'Enabled' : 'Disabled'}
-                              </span>
-                            </div>
-                            <div>
-                              <div className={`mb-1 ${mutedText}`}>
-                                Break Dates ({selectedDetails.breakSettings.breakDates.length})
-                              </div>
-                              {selectedDetails.breakSettings.breakDates.length > 0 ? (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {selectedDetails.breakSettings.breakDates.slice(0, 12).map((d) => (
-                                    <span
-                                      key={d}
-                                      className={`px-2 py-0.5 rounded-md border font-mono text-[11px] ${
-                                        isDark
-                                          ? 'bg-[#131D33] border-blue-900/40'
-                                          : 'bg-white border-slate-200'
-                                      }`}
-                                    >
-                                      {d}
-                                    </span>
-                                  ))}
-                                </div>
-                              ) : (
-                                <p className={mutedText}>None scheduled</p>
-                              )}
-                            </div>
-                          </div>
-                        ) : (
-                          <p className={`text-xs ${mutedText}`}>Default break settings.</p>
-                        )}
-                      </section>
-                    </div>
                   </div>
                 )}
 
-                {inspectorTab === 'habits' && (
+                {inspectorTab === 'tasks' && (
                   <div className="space-y-4">
                     <section className={`rounded-xl border p-4 ${subSurface}`}>
                       <h3 className="text-xs font-bold uppercase tracking-wider mb-3">
-                        Active Habits ({selectedDetails.activeTasks.length})
+                        Active Daily Tasks ({selectedDetails.activeTasks.length})
                       </h3>
                       {selectedDetails.activeTasks.length === 0 ? (
-                        <p className={`text-xs ${mutedText}`}>No active habits.</p>
+                        <p className={`text-xs ${mutedText}`}>No active daily tasks.</p>
                       ) : (
                         <div className="space-y-2">
                           {selectedDetails.activeTasks.map((task) => {
@@ -642,7 +538,7 @@ export function AdminDashboard({
                     {selectedDetails.archivedTasks.length > 0 && (
                       <section className={`rounded-xl border p-4 ${subSurface}`}>
                         <h3 className="text-xs font-bold uppercase tracking-wider mb-3">
-                          Archived Habits ({selectedDetails.archivedTasks.length})
+                          Archived Daily Tasks ({selectedDetails.archivedTasks.length})
                         </h3>
                         <div className="space-y-2">
                           {selectedDetails.archivedTasks.map((task) => {
@@ -667,133 +563,8 @@ export function AdminDashboard({
                   </div>
                 )}
 
-                {inspectorTab === 'fitness' && (
+                {inspectorTab === 'reminders' && (
                   <div className="space-y-4">
-                    <section className={`rounded-xl border p-4 ${subSurface}`}>
-                      <h3 className="text-xs font-bold uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                        <Dumbbell className="w-3.5 h-3.5 text-blue-500" />
-                        <span>Workouts ({selectedDetails.workouts.length})</span>
-                      </h3>
-                      {selectedDetails.workouts.length === 0 ? (
-                        <p className={`text-xs ${mutedText}`}>No workouts logged.</p>
-                      ) : (
-                        <div className="space-y-2.5">
-                          {selectedDetails.workouts.map((w) => (
-                            <div
-                              key={w.id}
-                              className={`rounded-xl border p-3 ${
-                                isDark ? 'bg-[#131D33] border-blue-900/30' : 'bg-white border-slate-200'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2 mb-1.5">
-                                <span className="text-sm font-semibold truncate">
-                                  {w.name || `Workout · ${w.date}`}
-                                </span>
-                                <span className={`text-xs tabular-nums ${mutedText}`}>
-                                  {w.date} · {w.exercises.length} exercises
-                                </span>
-                              </div>
-                              {w.exercises.length > 0 && (
-                                <div className="space-y-1">
-                                  {w.exercises.map((ex) => (
-                                    <div
-                                      key={ex.id}
-                                      className={`text-xs flex items-center justify-between gap-2 py-0.5 ${mutedText}`}
-                                    >
-                                      <span className="truncate">
-                                        {ex.completed ? '✓ ' : '○ '}
-                                        {ex.name}
-                                      </span>
-                                      <span className="tabular-nums shrink-0">
-                                        {ex.sets}×{ex.reps}
-                                        {ex.weight ? ` @ ${ex.weight} kg` : ''}
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-
-                    <section className={`rounded-xl border p-4 ${subSurface}`}>
-                      <h3 className="text-xs font-bold uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                        <Ruler className="w-3.5 h-3.5 text-emerald-500" />
-                        <span>Body Measurements ({selectedDetails.bodyMeasurements.length})</span>
-                      </h3>
-                      {selectedDetails.bodyMeasurements.length === 0 ? (
-                        <p className={`text-xs ${mutedText}`}>No body measurements logged.</p>
-                      ) : (
-                        <div className="space-y-2.5">
-                          {selectedDetails.bodyMeasurements.map((m) => (
-                            <div
-                              key={m.id}
-                              className={`rounded-xl border p-3 ${
-                                isDark ? 'bg-[#131D33] border-blue-900/30' : 'bg-white border-slate-200'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between text-xs font-semibold mb-2">
-                                <span className="tabular-nums">{m.date}</span>
-                                <span className={mutedText}>Unit: {m.unit}</span>
-                              </div>
-                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-                                {Object.entries(m.measurements || {}).map(([part, val]) => (
-                                  <div key={part} className="flex items-center justify-between gap-1">
-                                    <span className={`truncate ${mutedText}`}>{part}</span>
-                                    <span className="font-semibold tabular-nums">{val}</span>
-                                  </div>
-                                ))}
-                              </div>
-                              {m.notes && (
-                                <p className={`text-[11px] mt-2 ${mutedText}`}>Notes: {m.notes}</p>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-                  </div>
-                )}
-
-                {inspectorTab === 'goals' && (
-                  <div className="space-y-4">
-                    <section className={`rounded-xl border p-4 ${subSurface}`}>
-                      <h3 className="text-xs font-bold uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                        <Target className="w-3.5 h-3.5 text-blue-500" />
-                        <span>Goals ({selectedDetails.goals.length})</span>
-                      </h3>
-                      {selectedDetails.goals.length === 0 ? (
-                        <p className={`text-xs ${mutedText}`}>No goals created.</p>
-                      ) : (
-                        <div className="space-y-2.5">
-                          {selectedDetails.goals.map((g) => (
-                            <div
-                              key={g.id}
-                              className={`rounded-xl border p-3 ${
-                                isDark ? 'bg-[#131D33] border-blue-900/30' : 'bg-white border-slate-200'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-sm font-semibold truncate">{g.title}</span>
-                                <span className="text-xs font-bold tabular-nums text-blue-500">
-                                  {g.progress}%
-                                </span>
-                              </div>
-                              <p className={`text-[11px] mt-0.5 ${mutedText}`}>
-                                {g.category} · {g.priority} Priority · Target {g.targetDate} ·{' '}
-                                {g.completed ? 'Completed' : 'In Progress'}
-                              </p>
-                              {g.description && (
-                                <p className={`text-xs mt-1.5 ${mutedText}`}>{g.description}</p>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-
                     <section className={`rounded-xl border p-4 ${subSurface}`}>
                       <h3 className="text-xs font-bold uppercase tracking-wider mb-3 flex items-center gap-1.5">
                         <Bell className="w-3.5 h-3.5 text-amber-500" />
@@ -826,123 +597,6 @@ export function AdminDashboard({
                                 }`}
                               >
                                 {r.completed ? 'Completed' : 'Active'}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-                  </div>
-                )}
-
-                {inspectorTab === 'activity' && (
-                  <div className="space-y-4">
-                    <section className={`rounded-xl border p-4 ${subSurface}`}>
-                      <h3 className="text-xs font-bold uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                        <Award className="w-3.5 h-3.5 text-amber-500" />
-                        <span>Ranking &amp; Streaks</span>
-                      </h3>
-                      {(() => {
-                        const rs = selectedDetails.rankingStats;
-                        const rankPoints = Number(rs?.rankPoints || 0);
-                        const tier =
-                          RANK_TIERS.find((t) => t.id === rs?.currentRank) ||
-                          getRankForStreak(rankPoints);
-                        const unlockedEntries = Object.entries(
-                          (rs?.unlockedBadges as Record<string, string>) || {}
-                        );
-                        return (
-                          <div className="space-y-3">
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                              {[
-                                ['Current Rank', tier ? `${tier.emoji} ${tier.name}` : 'No Rank'],
-                                ['Rank Points', `${rankPoints} Pts`],
-                                ['Current Streak', `${Number(rs?.currentStreak || 0)}d`],
-                                ['Longest Streak', `${Number(rs?.longestStreak || 0)}d`],
-                              ].map(([k, v]) => (
-                                <div
-                                  key={k}
-                                  className={`rounded-lg border px-2.5 py-2 ${
-                                    isDark
-                                      ? 'bg-[#131D33] border-blue-900/30'
-                                      : 'bg-white border-slate-200'
-                                  }`}
-                                >
-                                  <div className={`text-[10px] ${mutedText}`}>{k}</div>
-                                  <div className="font-bold tabular-nums mt-0.5">{v}</div>
-                                </div>
-                              ))}
-                            </div>
-                            <div className="text-xs">
-                              <span className={mutedText}>Unlocked Rank Badges: </span>
-                              <span className="font-semibold tabular-nums">
-                                {unlockedEntries.length} / {RANK_TIERS.length}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </section>
-
-                    <section className={`rounded-xl border p-4 ${subSurface}`}>
-                      <h3 className="text-xs font-bold uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-                        <span>Achievements ({Object.keys(selectedDetails.achievements).length})</span>
-                      </h3>
-                      {Object.keys(selectedDetails.achievements).length === 0 ? (
-                        <p className={`text-xs ${mutedText}`}>No achievement records synced yet.</p>
-                      ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {Object.values(selectedDetails.achievements).map((ach) => (
-                            <div
-                              key={ach.id}
-                              className={`rounded-xl border p-2.5 text-xs ${
-                                isDark ? 'bg-[#131D33] border-blue-900/30' : 'bg-white border-slate-200'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold truncate">{ach.title}</span>
-                                <span
-                                  className={`text-[10px] font-bold shrink-0 ${
-                                    ach.unlocked ? 'text-emerald-500' : mutedText
-                                  }`}
-                                >
-                                  {ach.unlocked ? 'Unlocked' : 'Locked'}
-                                </span>
-                              </div>
-                              <p className={`text-[11px] mt-0.5 line-clamp-2 ${mutedText}`}>
-                                {ach.description}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-
-                    <section className={`rounded-xl border p-4 ${subSurface}`}>
-                      <h3 className="text-xs font-bold uppercase tracking-wider mb-3 flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-blue-500" />
-                        <span>Recent Activity Log ({selectedDetails.activities.length})</span>
-                      </h3>
-                      {selectedDetails.activities.length === 0 ? (
-                        <p className={`text-xs ${mutedText}`}>No activity logged yet.</p>
-                      ) : (
-                        <div className="space-y-1.5 max-h-72 overflow-y-auto custom-scrollbar pr-1">
-                          {selectedDetails.activities.slice(0, 60).map((act) => (
-                            <div
-                              key={act.id}
-                              className={`rounded-lg border px-3 py-2 text-xs flex items-center justify-between gap-3 ${
-                                isDark ? 'bg-[#131D33] border-blue-900/20' : 'bg-white border-slate-200'
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <div className="font-medium truncate">{act.description}</div>
-                                <div className={`text-[10px] ${mutedText}`}>
-                                  {act.activityType} · {act.date}
-                                </div>
-                              </div>
-                              <span className={`text-[10px] tabular-nums shrink-0 ${mutedText}`}>
-                                {formatDateTime(act.createdAt)}
                               </span>
                             </div>
                           ))}
@@ -988,7 +642,7 @@ export function AdminDashboard({
               </h1>
             </div>
             <p className={`text-[11px] truncate ${mutedText}`}>
-              Signed in as {adminEmail} · Full directory &amp; user account access
+              Signed in as {adminEmail} · Read-only view (Profile, Daily Tasks &amp; Reminders)
             </p>
           </div>
         </div>
@@ -1081,12 +735,11 @@ export function AdminDashboard({
       {/* Main Content */}
       <main className="flex-1 lg:min-h-0 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 flex flex-col gap-4 lg:overflow-hidden">
         {/* Global KPI Summary */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 shrink-0">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
           {[
             { label: 'Total Accounts', value: stats.total, icon: Users },
             { label: 'Completed Profiles', value: stats.completedProfiles, icon: CheckCircle2 },
             { label: 'Onboarded Users', value: stats.onboarded, icon: Sparkles },
-            { label: 'Active Ranked Users', value: stats.rankedUsers, icon: Flame },
           ].map((card) => {
             const Icon = card.icon;
             return (
@@ -1547,9 +1200,9 @@ export function AdminDashboard({
                                 : 'bg-white border-slate-200 text-blue-700'
                             }`}
                           >
-                            {user.avatarUrl ? (
+                            {sanitizeAvatarUrl(user.avatarUrl) ? (
                               <img
-                                src={user.avatarUrl}
+                                src={sanitizeAvatarUrl(user.avatarUrl)}
                                 alt={user.displayName}
                                 className="w-full h-full object-cover"
                               />
@@ -1572,32 +1225,20 @@ export function AdminDashboard({
                               @{user.username} · {user.email || 'No email'}
                             </p>
                             <p className={`text-[11px] mt-0.5 tabular-nums truncate ${mutedText}`}>
-                              {user.authProvider} ·{' '}
-                              {user.leaderboard
-                                ? `${user.leaderboard.rankPoints} Pts (${user.leaderboard.currentStreak}d)`
-                                : '0 Pts'}{' '}
-                              · Login {formatShortDate(user.lastLoginAt || user.updatedAt)}
+                              {user.authProvider} · Login {formatShortDate(user.lastLoginAt || user.updatedAt)}
                             </p>
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onAccessUserAccount(user);
-                          }}
-                          disabled={accessingUid === user.uid}
-                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold shrink-0 flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60 ${
+                        <span
+                          className={`px-2 py-1 rounded-md text-[10px] font-semibold shrink-0 border ${
                             isDark
-                              ? 'bg-blue-600 hover:bg-blue-500 text-white'
-                              : 'bg-blue-600 hover:bg-blue-700 text-white'
+                              ? 'bg-[#131D33] border-blue-900/40 text-slate-300'
+                              : 'bg-white border-slate-200 text-slate-600'
                           }`}
-                          title={`Open ${user.displayName}'s live TaskMaster account`}
                         >
-                          <ExternalLink className="w-3 h-3" />
-                          <span>{accessingUid === user.uid ? 'Opening...' : 'Access'}</span>
-                        </button>
+                          View
+                        </span>
                       </div>
                     </div>
                   );

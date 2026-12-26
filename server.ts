@@ -3,22 +3,22 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import http from 'http';
 import path from 'path';
+import { Readable } from 'stream';
 import { fileURLToPath } from 'url';
 import {
-  completeGoogleRegistration,
-  findAccountByGoogleOrEmail,
-  issueGoogleCompletionToken,
   issueSessionToken,
   isUsernameAvailable,
-  linkGoogleToAccount,
   loginWithCredentials,
   registerAccount,
   revokeSessionToken,
-  sanitizeUser,
-  suggestUsernameFromGoogle,
-  verifyGoogleCompletionToken,
   verifySessionToken,
 } from './server/authStore.ts';
+import {
+  fetchTelegramVideoStream,
+  getTelegramStatus,
+  isValidTelegramFileId,
+  syncTelegramChannelVideos,
+} from './server/telegram.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,43 +27,49 @@ const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const distPath = path.resolve(__dirname, 'dist');
 
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '100kb' }));
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+app.use('/api/auth', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+  next();
+});
 
-// Short-lived in-memory stores for CSRF states & one-time Google OAuth exchanges
-const googleOAuthStates = new Map<string, number>();
-const googleExchangeStore = new Map<
-  string,
-  {
-    payload:
-      | { status: 'authenticated'; token: string; user: ReturnType<typeof sanitizeUser> }
-      | {
-          status: 'needs_completion';
-          completionToken: string;
-          googleProfile: { email: string; name?: string; avatarUrl?: string; suggestedUsername: string };
-        };
-    expiresAt: number;
-  }
->();
+const authRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
-function pruneExpiringMaps() {
-  const now = Date.now();
-  for (const [key, exp] of googleOAuthStates.entries()) {
-    if (exp <= now) googleOAuthStates.delete(key);
-  }
-  for (const [key, val] of googleExchangeStore.entries()) {
-    if (val.expiresAt <= now) googleExchangeStore.delete(key);
-  }
-}
-
-function getAppBaseUrl(req: Request): string {
-  const envUrl = process.env.APP_URL?.trim().replace(/\/+$/, '');
-  if (envUrl && !envUrl.includes('MY_APP_URL')) {
-    return envUrl;
-  }
-  const host = req.get('x-forwarded-host') || req.get('host') || `localhost:${PORT}`;
-  const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
-  return `${proto}://${host}`;
+function rateLimitAuth(maxRequests: number, windowMs: number) {
+  return (req: Request, res: Response, next: () => void) => {
+    const now = Date.now();
+    if (authRateBuckets.size > 5000) {
+      for (const [k, entry] of authRateBuckets.entries()) {
+        if (entry.resetAt <= now) authRateBuckets.delete(k);
+      }
+    }
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const bucketKey = `${req.path}:${clientIp}`;
+    const existing = authRateBuckets.get(bucketKey);
+    if (!existing || existing.resetAt <= now) {
+      authRateBuckets.set(bucketKey, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+    if (existing.count >= maxRequests) {
+      return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
+    }
+    existing.count += 1;
+    return next();
+  };
 }
 
 function getBearerToken(req: Request): string | null {
@@ -73,67 +79,47 @@ function getBearerToken(req: Request): string | null {
   return token || null;
 }
 
-function sendPopupHtml(res: Response, statusCode: number, message: Record<string, string>) {
-  const safeJson = JSON.stringify(message).replace(/</g, '\\u003c');
-  res.status(statusCode).setHeader('Content-Type', 'text/html; charset=utf-8').send(`<!DOCTYPE html>
-<html lang="en">
-  <head><meta charset="utf-8" /><title>Google Sign-In</title></head>
-  <body style="font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #0B1120; color: #e2e8f0;">
-    <div style="text-align: center; padding: 24px;">
-      <p style="font-size: 14px;">Completing sign-in...</p>
-    </div>
-    <script>
-      (function () {
-        var payload = ${safeJson};
-        if (window.opener) {
-          window.opener.postMessage(payload, '*');
-          window.close();
-        } else {
-          window.location.href = '/';
-        }
-      })();
-    </script>
-  </body>
-</html>`);
-}
-
 // Health check
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
 
 // Check unique username availability
-app.get('/api/auth/check-username', async (req: Request, res: Response) => {
+app.get('/api/auth/check-username', rateLimitAuth(60, 60 * 1000), async (req: Request, res: Response) => {
   try {
     const username = typeof req.query.username === 'string' ? req.query.username : '';
     const result = await isUsernameAvailable(username);
     res.json(result);
-  } catch (err: any) {
+  } catch {
     res.status(500).json({ available: false, reason: 'Unable to verify username availability' });
   }
 });
 
 // Register with unique username, email, and password
-app.post('/api/auth/register', async (req: Request, res: Response) => {
+app.post('/api/auth/register', rateLimitAuth(20, 10 * 60 * 1000), async (req: Request, res: Response) => {
   try {
     const { username, email, password } = req.body || {};
     const result = await registerAccount({ username, email, password });
     res.status(201).json(result);
   } catch (err: any) {
-    const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
-    res.status(status).json({ error: err?.message || 'Registration failed' });
+    if (typeof err?.statusCode === 'number') {
+      return res.status(err.statusCode).json({ error: err?.message || 'Registration failed' });
+    }
+    return res.status(500).json({ error: 'Unable to complete registration right now' });
   }
 });
 
 // Login with username/email and password
-app.post('/api/auth/login', async (req: Request, res: Response) => {
+app.post('/api/auth/login', rateLimitAuth(25, 10 * 60 * 1000), async (req: Request, res: Response) => {
   try {
     const { identifier, username, email, password } = req.body || {};
     const result = await loginWithCredentials({ identifier, username, email, password });
     res.json(result);
   } catch (err: any) {
-    const status = typeof err?.statusCode === 'number' ? err.statusCode : 401;
-    res.status(status).json({ error: err?.message || 'Invalid login credentials' });
+    if (typeof err?.statusCode === 'number') {
+      return res.status(err.statusCode).json({ error: err?.message || 'Invalid login credentials' });
+    }
+    return res.status(500).json({ error: 'Unable to process login request' });
   }
 });
 
@@ -163,183 +149,146 @@ app.post('/api/auth/logout', (req: Request, res: Response) => {
   res.json({ ok: true });
 });
 
-// Generate Google OAuth popup URL
-app.get('/api/auth/google/url', (req: Request, res: Response) => {
-  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
-  const redirectUri = `${getAppBaseUrl(req)}/auth/callback`;
-
-  if (!clientId || !clientSecret) {
-    return res.status(503).json({
-      error: 'GOOGLE_NOT_CONFIGURED',
-      message:
-        'Google Sign-In requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET configured in AI Studio Secrets.',
-      callbackUrl: redirectUri,
-    });
+// Allow native Capacitor Android/iOS WebView origins to stream & cache Telegram videos
+// while keeping all auth and other endpoints strictly same-site.
+const ALLOWED_MEDIA_ORIGINS = new Set<string>([
+  'https://localhost',
+  'capacitor://localhost',
+]);
+if (process.env.APP_URL) {
+  try {
+    ALLOWED_MEDIA_ORIGINS.add(new URL(process.env.APP_URL).origin);
+  } catch {
+    // ignore malformed APP_URL
   }
+}
 
-  pruneExpiringMaps();
-  const state = crypto.randomBytes(24).toString('hex');
-  googleOAuthStates.set(state, Date.now() + 10 * 60 * 1000);
-
-  const params = new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: redirectUri,
-    response_type: 'code',
-    scope: 'openid email profile',
-    prompt: 'select_account',
-    state,
-  });
-
-  res.json({
-    url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
-    callbackUrl: redirectUri,
-  });
+app.use('/api/telegram', (req, res, next) => {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  if (origin && ALLOWED_MEDIA_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Range, Content-Type');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
+  }
+  if (req.path.startsWith('/video/')) {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  }
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+  next();
 });
 
-// Google OAuth callback (runs in popup window, communicates via postMessage)
-app.get(['/auth/callback', '/auth/callback/'], async (req: Request, res: Response) => {
+// Telegram Bot connection status (never exposes bot token)
+app.get('/api/telegram/status', rateLimitAuth(30, 60 * 1000), async (_req: Request, res: Response) => {
   try {
-    pruneExpiringMaps();
-    const errorParam = typeof req.query.error === 'string' ? req.query.error : '';
-    if (errorParam) {
-      return sendPopupHtml(res, 200, {
-        type: 'GOOGLE_AUTH_ERROR',
-        error: 'Google sign-in was cancelled or denied.',
-      });
+    const status = await getTelegramStatus();
+    res.json(status);
+  } catch {
+    res.status(500).json({ configured: false, connected: false, message: 'Unable to check Telegram connection.' });
+  }
+});
+
+// List exercise videos posted to the configured Telegram channel
+app.get('/api/telegram/videos', rateLimitAuth(15, 60 * 1000), async (req: Request, res: Response) => {
+  try {
+    const force = req.query.refresh === '1' || req.query.refresh === 'true';
+    const result = await syncTelegramChannelVideos(force);
+    res.status(result.ok || !result.configured ? 200 : 502).json(result);
+  } catch {
+    res.status(500).json({ ok: false, configured: false, videos: [], message: 'Unable to list Telegram videos.' });
+  }
+});
+
+// Stream an exercise video from Telegram with HTTP Range support & bounded LRU cache (keeps token server-side)
+app.get('/api/telegram/video/:fileId', rateLimitAuth(1500, 60 * 1000), async (req: Request, res: Response) => {
+  const fileId = typeof req.params.fileId === 'string' ? req.params.fileId : '';
+  if (!isValidTelegramFileId(fileId)) {
+    return res.status(400).json({ error: 'Invalid Telegram file identifier.' });
+  }
+
+  try {
+    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
+    const result = await fetchTelegramVideoStream(fileId, rangeHeader);
+    if (!result.ok) {
+      if (result.status === 416 && typeof result.totalSize === 'number') {
+        res.setHeader('Content-Range', `bytes */${result.totalSize}`);
+      }
+      return res.status(result.status).json({ error: result.error || 'Video unavailable.' });
     }
 
-    const code = typeof req.query.code === 'string' ? req.query.code : '';
-    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    res.status(result.status);
+    res.setHeader('Content-Type', result.contentType || 'video/mp4');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
 
-    if (!code || !state || !googleOAuthStates.has(state)) {
-      return sendPopupHtml(res, 400, {
-        type: 'GOOGLE_AUTH_ERROR',
-        error: 'Invalid or expired Google sign-in session. Please try again.',
-      });
+    // Fast path: cached buffer slice (instant ~1-2 ms Range response)
+    if (result.buffer) {
+      res.setHeader('Content-Length', String(result.buffer.byteLength));
+      if (
+        result.status === 206 &&
+        typeof result.rangeStart === 'number' &&
+        typeof result.rangeEnd === 'number' &&
+        typeof result.totalSize === 'number'
+      ) {
+        res.setHeader(
+          'Content-Range',
+          `bytes ${result.rangeStart}-${result.rangeEnd}/${result.totalSize}`
+        );
+      }
+      return res.end(result.buffer);
     }
-    googleOAuthStates.delete(state);
 
-    const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
-    const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
-    if (!clientId || !clientSecret) {
-      return sendPopupHtml(res, 503, {
-        type: 'GOOGLE_AUTH_ERROR',
-        error: 'Google OAuth credentials are not configured on the server.',
-      });
+    if (!result.response) {
+      return res.status(502).json({ error: 'Video unavailable.' });
     }
 
-    const redirectUri = `${getAppBaseUrl(req)}/auth/callback`;
-    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code,
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: redirectUri,
-        grant_type: 'authorization_code',
-      }),
+    const contentLength = result.response.headers.get('content-length');
+    if (contentLength) res.setHeader('Content-Length', contentLength);
+    const contentRange = result.response.headers.get('content-range');
+    if (contentRange) res.setHeader('Content-Range', contentRange);
+
+    if (!result.response.body) {
+      return res.end();
+    }
+
+    const nodeStream = Readable.fromWeb(result.response.body as any);
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        nodeStream.destroy();
+      }
     });
-
-    const tokenJson: any = await tokenRes.json();
-    if (!tokenRes.ok || !tokenJson?.access_token) {
-      return sendPopupHtml(res, 400, {
-        type: 'GOOGLE_AUTH_ERROR',
-        error: tokenJson?.error_description || 'Failed to exchange Google authorization code.',
-      });
-    }
-
-    const profileRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
-      headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+    nodeStream.on('error', () => {
+      if (!res.headersSent) {
+        res.status(502).end();
+      } else {
+        res.end();
+      }
     });
-    const profileJson: any = await profileRes.json();
-    if (!profileRes.ok || !profileJson?.id || !profileJson?.email) {
-      return sendPopupHtml(res, 400, {
-        type: 'GOOGLE_AUTH_ERROR',
-        error: 'Could not retrieve Google account email and profile.',
-      });
-    }
-
-    const googleProfile = {
-      googleId: String(profileJson.id),
-      email: String(profileJson.email).toLowerCase(),
-      name: typeof profileJson.name === 'string' ? profileJson.name : undefined,
-      avatarUrl: typeof profileJson.picture === 'string' ? profileJson.picture : undefined,
-    };
-
-    const existing = await findAccountByGoogleOrEmail(googleProfile.googleId, googleProfile.email);
-    const exchangeCode = crypto.randomBytes(24).toString('hex');
-
-    if (existing && existing.username && existing.passwordHash) {
-      const updatedUser =
-        existing.googleId === googleProfile.googleId
-          ? sanitizeUser(existing)
-          : (await linkGoogleToAccount(existing.id, googleProfile)) || sanitizeUser(existing);
-
-      googleExchangeStore.set(exchangeCode, {
-        payload: {
-          status: 'authenticated',
-          token: issueSessionToken(existing.id),
-          user: updatedUser,
-        },
-        expiresAt: Date.now() + 5 * 60 * 1000,
-      });
+    nodeStream.pipe(res);
+  } catch {
+    if (!res.headersSent) {
+      res.status(502).json({ error: 'Failed to stream Telegram video.' });
     } else {
-      const completionToken = issueGoogleCompletionToken(googleProfile);
-      googleExchangeStore.set(exchangeCode, {
-        payload: {
-          status: 'needs_completion',
-          completionToken,
-          googleProfile: {
-            email: googleProfile.email,
-            name: googleProfile.name,
-            avatarUrl: googleProfile.avatarUrl,
-            suggestedUsername: suggestUsernameFromGoogle(googleProfile.name, googleProfile.email),
-          },
-        },
-        expiresAt: Date.now() + 5 * 60 * 1000,
-      });
+      res.end();
     }
-
-    return sendPopupHtml(res, 200, {
-      type: 'GOOGLE_AUTH_COMPLETE',
-      exchangeCode,
-    });
-  } catch (err: any) {
-    return sendPopupHtml(res, 500, {
-      type: 'GOOGLE_AUTH_ERROR',
-      error: err?.message || 'Unexpected error during Google sign-in.',
-    });
   }
 });
 
-// Consume one-time Google exchange code to get session token or completion token
-app.post('/api/auth/google/exchange', (req: Request, res: Response) => {
-  pruneExpiringMaps();
-  const exchangeCode = typeof req.body?.exchangeCode === 'string' ? req.body.exchangeCode : '';
-  if (!exchangeCode || !googleExchangeStore.has(exchangeCode)) {
-    return res.status(400).json({ error: 'Invalid or expired Google sign-in code. Please try again.' });
+// Safe global error handler (never leaks stack traces or internal details)
+app.use((err: any, _req: Request, res: Response, _next: any) => {
+  if (res.headersSent) return;
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Request payload is too large.' });
   }
-  const entry = googleExchangeStore.get(exchangeCode)!;
-  googleExchangeStore.delete(exchangeCode);
-  return res.json(entry.payload);
-});
-
-// Complete Google registration by claiming a unique username and password
-app.post('/api/auth/google/complete', async (req: Request, res: Response) => {
-  try {
-    const { completionToken, username, password } = req.body || {};
-    const profile = verifyGoogleCompletionToken(completionToken);
-    if (!profile) {
-      return res.status(401).json({ error: 'Google verification expired. Please sign in with Google again.' });
-    }
-    const result = await completeGoogleRegistration({ profile, username, password });
-    return res.status(201).json(result);
-  } catch (err: any) {
-    const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
-    return res.status(status).json({ error: err?.message || 'Could not complete Google registration' });
+  if (err instanceof SyntaxError && 'body' in err) {
+    return res.status(400).json({ error: 'Invalid JSON request body.' });
   }
+  return res.status(500).json({ error: 'Internal server error.' });
 });
 
 async function startServer() {

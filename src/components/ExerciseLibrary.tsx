@@ -1,8 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { EXERCISE_DB, CATEGORIES, MAIN_BODY_PARTS, Exercise } from '../data/exercises';
-import { Search, X, Dumbbell, Target, Eye, Sparkles, Layers } from 'lucide-react';
+import { Search, X, Dumbbell, Target, Eye, Sparkles, Layers, HardDrive } from 'lucide-react';
 import { YogaIcon } from './icons/YogaIcon';
+import { ExerciseVideo } from './ExerciseVideo';
+import { VideoDownloadButton } from './VideoDownloadButton';
+import {
+  formatBytes,
+  getOfflineVideoStats,
+  subscribeVideoCacheChanges,
+} from '../utils/exerciseVideoCache';
 
 interface ExerciseLibraryProps {
   onSelect: (exercise: Exercise) => void;
@@ -17,11 +24,18 @@ export function ExerciseLibrary({ onSelect, onClose, isDark, initialCategory = '
   const [activeSubPart, setActiveSubPart] = useState<string | null>(initialSubPart || null);
   const [searchQuery, setSearchQuery] = useState('');
   const [previewExercise, setPreviewExercise] = useState<Exercise | null>(null);
+  const [offlineStats, setOfflineStats] = useState(() => getOfflineVideoStats());
 
   useEffect(() => {
     if (initialCategory) setActiveCategory(initialCategory);
     if (initialSubPart) setActiveSubPart(initialSubPart);
   }, [initialCategory, initialSubPart]);
+
+  useEffect(() => {
+    return subscribeVideoCacheChanges(() => {
+      setOfflineStats(getOfflineVideoStats());
+    });
+  }, []);
 
   const currentMainPart = MAIN_BODY_PARTS.find(p => p.name.toLowerCase() === activeCategory.toLowerCase());
 
@@ -68,6 +82,20 @@ export function ExerciseLibrary({ onSelect, onClose, isDark, initialCategory = '
           <X className="w-5 h-5" />
         </button>
       </div>
+
+      {/* Offline Downloaded Videos Status Bar */}
+      {offlineStats.count > 0 && (
+        <div className={`flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-medium ${
+          isDark
+            ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200'
+            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+        }`}>
+          <HardDrive className="w-4 h-4 shrink-0 text-emerald-500" />
+          <span className="truncate">
+            {offlineStats.count} {offlineStats.count === 1 ? 'video' : 'videos'} saved offline in app ({formatBytes(offlineStats.totalBytes)})
+          </span>
+        </div>
+      )}
 
       {/* Search Bar */}
       <div className={`flex items-center px-3.5 py-2.5 rounded-xl border shrink-0 transition-all ${isDark ? 'bg-[#0B1120] border-neutral-700/80 focus-within:border-blue-500' : 'bg-white border-neutral-300 focus-within:border-blue-500'}`}>
@@ -155,17 +183,17 @@ export function ExerciseLibrary({ onSelect, onClose, isDark, initialCategory = '
               }`}
             >
               {/* Video / Image Container with Highlighted Muscle Overlay OR Vector Icon */}
-              <div className={`w-full aspect-[16/10] overflow-hidden relative shrink-0 flex items-center justify-center ${
-                ex.videoUrl ? 'bg-white p-0' : 'bg-black p-2'
+              <div className={`w-full aspect-square overflow-hidden relative shrink-0 flex items-center justify-center ${
+                ex.videoUrl ? 'bg-transparent p-0' : 'bg-black p-2'
               }`}>
                 {ex.videoUrl ? (
-                  <video
+                  <ExerciseVideo
                     src={ex.videoUrl}
                     autoPlay
                     loop
                     muted
                     playsInline
-                    className="w-full h-full object-contain bg-white"
+                    className="w-full h-full object-cover object-center block"
                   />
                 ) : ex.image ? (
                   <img 
@@ -197,17 +225,28 @@ export function ExerciseLibrary({ onSelect, onClose, isDark, initialCategory = '
                   )}
                 </div>
 
-                {/* Preview Button */}
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setPreviewExercise(ex);
-                  }}
-                  className="absolute top-2.5 right-2.5 p-1.5 rounded-full bg-black/60 backdrop-blur-md text-white/80 hover:text-white hover:bg-black/90 transition-all opacity-80 hover:opacity-100"
-                  title="View full anatomy details"
-                >
-                  <Eye className="w-4 h-4" />
-                </button>
+                {/* Preview & Download Controls */}
+                <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                  {ex.videoUrl && (
+                    <VideoDownloadButton
+                      videoUrl={ex.videoUrl}
+                      exerciseName={ex.name}
+                      folderName={ex.mainBodyPart || ex.category}
+                      variant="compact"
+                      isDark={isDark}
+                    />
+                  )}
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPreviewExercise(ex);
+                    }}
+                    className="p-1.5 rounded-full bg-black/60 backdrop-blur-md text-white/80 hover:text-white hover:bg-black/90 transition-all opacity-80 hover:opacity-100"
+                    title="View full anatomy details"
+                  >
+                    <Eye className="w-4 h-4" />
+                  </button>
+                </div>
 
                 {/* Bottom Highlight Indicator */}
                 <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black via-black/70 to-transparent p-2.5 pt-6 flex flex-col">
@@ -294,20 +333,18 @@ export function ExerciseLibrary({ onSelect, onClose, isDark, initialCategory = '
               </div>
 
               {/* Large Anatomy Image OR Yoga Vector Icon */}
-              <div className="w-full aspect-square bg-black relative overflow-hidden flex items-center justify-center p-4">
-                {previewExercise.category === 'Yoga' || previewExercise.mainBodyPart === 'Yoga' ? (
-                  <div className="w-40 h-40 rounded-3xl bg-blue-500/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
-                    <YogaIcon className="w-24 h-24" />
-                  </div>
-                ) : previewExercise.videoUrl ? (
-                  <video
+              <div className={`w-full aspect-square relative overflow-hidden flex items-center justify-center ${
+                previewExercise.videoUrl ? 'bg-transparent p-0' : 'bg-black p-4'
+              }`}>
+                {previewExercise.videoUrl ? (
+                  <ExerciseVideo
                     src={previewExercise.videoUrl}
-                    poster={previewExercise.image}
+                    priority
                     autoPlay
                     loop
                     muted
                     playsInline
-                    className="w-full h-full object-contain"
+                    className="w-full h-full object-cover object-center block"
                   />
                 ) : previewExercise.image ? (
                   <img
@@ -316,6 +353,10 @@ export function ExerciseLibrary({ onSelect, onClose, isDark, initialCategory = '
                     className="w-full h-full object-contain"
                     referrerPolicy="no-referrer"
                   />
+                ) : previewExercise.category.toLowerCase() === 'yoga' || previewExercise.mainBodyPart.toLowerCase() === 'yoga' ? (
+                  <div className="w-40 h-40 rounded-3xl bg-blue-500/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
+                    <YogaIcon className="w-24 h-24" />
+                  </div>
                 ) : null}
                 <div className="absolute bottom-3 left-3 right-3 bg-black/85 backdrop-blur-md rounded-xl p-3 border border-blue-500/30">
                   <div className="text-xs font-bold text-blue-400 uppercase tracking-wider mb-0.5 flex items-center gap-1.5">
@@ -328,24 +369,35 @@ export function ExerciseLibrary({ onSelect, onClose, isDark, initialCategory = '
                 </div>
               </div>
 
-              {/* Action */}
-              <div className="p-4 flex items-center justify-between gap-3">
-                {previewExercise.secondaryMuscles && previewExercise.secondaryMuscles.length > 0 && (
-                  <div className="text-xs">
-                    <span className="text-neutral-400">Secondary: </span>
-                    <span className="font-medium">{previewExercise.secondaryMuscles.join(', ')}</span>
-                  </div>
+              {/* Download & Action */}
+              <div className="p-4 flex flex-col gap-3">
+                {previewExercise.videoUrl && (
+                  <VideoDownloadButton
+                    videoUrl={previewExercise.videoUrl}
+                    exerciseName={previewExercise.name}
+                    folderName={previewExercise.mainBodyPart || previewExercise.category}
+                    variant="full"
+                    isDark={isDark}
+                  />
                 )}
-                <button
-                  onClick={() => {
-                    const ex = previewExercise;
-                    setPreviewExercise(null);
-                    onSelect(ex);
-                  }}
-                  className="ml-auto px-5 py-2 rounded-xl bg-blue-500 hover:bg-blue-600 text-white text-sm font-bold shadow-lg shadow-blue-500/30 transition-all"
-                >
-                  Select Exercise
-                </button>
+                <div className="flex items-center justify-between gap-3">
+                  {previewExercise.secondaryMuscles && previewExercise.secondaryMuscles.length > 0 && (
+                    <div className="text-xs">
+                      <span className="text-neutral-400">Secondary: </span>
+                      <span className="font-medium">{previewExercise.secondaryMuscles.join(', ')}</span>
+                    </div>
+                  )}
+                  <button
+                    onClick={() => {
+                      const ex = previewExercise;
+                      setPreviewExercise(null);
+                      onSelect(ex);
+                    }}
+                    className="ml-auto px-5 py-2 rounded-xl bg-blue-500 hover:bg-blue-600 text-white text-sm font-bold shadow-lg shadow-blue-500/30 transition-all shrink-0"
+                  >
+                    Select Exercise
+                  </button>
+                </div>
               </div>
             </motion.div>
           </div>

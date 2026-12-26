@@ -46,7 +46,6 @@ import {
   Bell,
   User,
   Shield,
-  ArrowLeft,
   WifiOff,
   CheckCircle2,
 } from 'lucide-react';
@@ -101,16 +100,15 @@ import {
 } from './services/offlineStore';
 import {
   APP_VERSION_EVENT,
-  AdminUserAccountSummary,
   AppReleaseInfo,
   compareAppVersions,
   enqueueAndSyncCloudMutation,
   fetchCloudBodyMeasurements,
   fetchLatestAppRelease,
   flushPendingCloudMutations,
+  hasPendingOfflineFeedback,
   getInstalledAppVersion,
   loadAndEnsureUserCloudData,
-  loadTargetUserCloudBundleForAdmin,
   setInstalledAppVersion,
   subscribeAppRelease,
   subscribeUserCloudData,
@@ -339,10 +337,7 @@ function AppInner() {
   const [sessionLoading, setSessionLoading] = useState<boolean>(false);
 
   const [signedInAdminUser, setSignedInAdminUser] = useState<AuthUser | null>(null);
-  const [adminMode, setAdminMode] = useState<'console' | 'personal' | 'impersonating'>('personal');
-  const [accessedUser, setAccessedUser] = useState<AdminUserAccountSummary | null>(null);
-  const [accessingUserUid, setAccessingUserUid] = useState<string | null>(null);
-  const [adminAccessError, setAdminAccessError] = useState<string | null>(null);
+  const [adminMode, setAdminMode] = useState<'console' | 'personal'>('personal');
 
   const [userData, setUserData] = useState<any>(null);
   const [showPermissionsSetup, setShowPermissionsSetup] = useState(false);
@@ -381,7 +376,7 @@ function AppInner() {
   authUserRef.current = authUser;
   const signedInAdminUserRef = useRef<AuthUser | null>(null);
   signedInAdminUserRef.current = signedInAdminUser;
-  const adminModeRef = useRef<'console' | 'personal' | 'impersonating'>('personal');
+  const adminModeRef = useRef<'console' | 'personal'>('personal');
   adminModeRef.current = adminMode;
 
   const isSessionHydratedRef = useRef<boolean>(false);
@@ -1069,7 +1064,6 @@ function AppInner() {
       if (!fbUser || (!fbUser.emailVerified && !hasGoogle)) {
         setSignedInAdminUser(null);
         signedInAdminUserRef.current = null;
-        setAccessedUser(null);
         adminModeRef.current = 'personal';
         setAdminMode('personal');
         setAuthUser(null);
@@ -1107,11 +1101,9 @@ function AppInner() {
         }
         adminModeRef.current = 'console';
         setAdminMode('console');
-        setAccessedUser(null);
       } else {
         setSignedInAdminUser(null);
         signedInAdminUserRef.current = null;
-        setAccessedUser(null);
         adminModeRef.current = 'personal';
         setAdminMode('personal');
       }
@@ -1190,8 +1182,13 @@ function AppInner() {
     };
 
     const intervalId = window.setInterval(() => {
-      if (!isOfflineNow() && activeSessionUidRef.current) {
-        void getOfflineMutationQueue(activeSessionUidRef.current)
+      const activeUid = activeSessionUidRef.current;
+      if (!isOfflineNow() && activeUid) {
+        if (hasPendingOfflineFeedback(activeUid)) {
+          void flushPendingCloudMutations(activeUid);
+          return;
+        }
+        void getOfflineMutationQueue(activeUid)
           .then((q) => {
             if (q.length > 0 && activeSessionUidRef.current) {
               void flushPendingCloudMutations(activeSessionUidRef.current);
@@ -1342,8 +1339,7 @@ function AppInner() {
     if (
       !uid ||
       !isSessionHydratedRef.current ||
-      activeSessionUidRef.current !== uid ||
-      adminModeRef.current === 'impersonating'
+      activeSessionUidRef.current !== uid
     ) {
       return;
     }
@@ -1865,16 +1861,24 @@ function AppInner() {
   useEffect(() => {
     void requestPersistentStorage();
     try {
-      const updateSW = registerSW({
-        immediate: true,
-        onNeedRefresh() {
-          setSwUpdateReady(true);
-        },
-        onOfflineReady() {
-          // Offline cache ready
-        },
-      });
-      updateSWRef.current = updateSW;
+      if ((import.meta.env.DEV || Capacitor.isNativePlatform()) && 'serviceWorker' in navigator) {
+        void navigator.serviceWorker.getRegistrations().then((regs) => {
+          for (const reg of regs) {
+            void reg.unregister();
+          }
+        });
+      } else if (!Capacitor.isNativePlatform()) {
+        const updateSW = registerSW({
+          immediate: true,
+          onNeedRefresh() {
+            setSwUpdateReady(true);
+          },
+          onOfflineReady() {
+            // Offline cache ready
+          },
+        });
+        updateSWRef.current = updateSW;
+      }
     } catch (err) {
       console.error('SW registration failed', err);
     }
@@ -3009,11 +3013,9 @@ function AppInner() {
         }
       }
     }
-    if (adminModeRef.current !== 'impersonating') {
-      const payload = buildCurrentSnapshotPayload();
-      if (payload) {
-        await saveOfflineSnapshot(targetUid, payload);
-      }
+    const payload = buildCurrentSnapshotPayload();
+    if (payload) {
+      await saveOfflineSnapshot(targetUid, payload);
     }
     if (!isOfflineNow()) {
       try {
@@ -3032,14 +3034,11 @@ function AppInner() {
       signedInAdminUserRef.current = user;
       adminModeRef.current = 'console';
       setAdminMode('console');
-      setAccessedUser(null);
-      setAdminAccessError(null);
     } else {
       setSignedInAdminUser(null);
       signedInAdminUserRef.current = null;
       adminModeRef.current = 'personal';
       setAdminMode('personal');
-      setAccessedUser(null);
     }
     setAuthUser(user);
     setAuthToken(token);
@@ -3050,135 +3049,11 @@ function AppInner() {
     void hydrateAuthenticatedSession(user, token, user.username);
   };
 
-  const handleAccessUserAccount = async (target: AdminUserAccountSummary) => {
-    if (!isVerifiedAdminSession(auth.currentUser)) {
-      setAdminAccessError('Verified administrator session is required.');
-      return;
-    }
-    setAdminAccessError(null);
-    setAccessingUserUid(target.uid);
-    try {
-      await flushPendingWorkspaceChanges(authUserRef.current?.id);
-      const bundle = await loadTargetUserCloudBundleForAdmin(target.uid);
-      if (!bundle) {
-        setAdminAccessError(
-          `Could not open @${target.username}'s account. Check your connection and ensure the updated Firestore rules are published.`
-        );
-        return;
-      }
-
-      resetAllSessionState();
-      lastPublishedLeaderboardSigRef.current = '';
-
-      const targetAuthUser: AuthUser = {
-        id: target.uid,
-        username: target.username,
-        email: target.email,
-        displayName: target.displayName,
-        avatarUrl: target.avatarUrl,
-        authProvider: target.authProvider,
-        createdAt: target.accountCreatedAt || target.createdAt || new Date().toISOString(),
-      };
-
-      const remoteProfile = (bundle.profile || {}) as Partial<CloudUserProfile>;
-      const resolvedProfile: CloudUserProfile = {
-        uid: target.uid,
-        username: remoteProfile.username || target.username || 'user',
-        displayName: remoteProfile.displayName || target.displayName || target.username || 'User',
-        firstName: remoteProfile.firstName,
-        lastName: remoteProfile.lastName,
-        email: remoteProfile.email || target.email || '',
-        dob: remoteProfile.dob,
-        gender: remoteProfile.gender,
-        height: remoteProfile.height,
-        heightUnit: remoteProfile.heightUnit || 'cm',
-        weight: remoteProfile.weight,
-        weightUnit: remoteProfile.weightUnit || 'kg',
-        avatarUrl: remoteProfile.avatarUrl || target.avatarUrl,
-        authProvider: remoteProfile.authProvider || target.authProvider || 'password',
-        isProfileCreated: Boolean(remoteProfile.isProfileCreated),
-        onboardingCompleted: Boolean(remoteProfile.onboardingCompleted),
-        accountCreatedAt: remoteProfile.accountCreatedAt || targetAuthUser.createdAt,
-        lastLoginAt: remoteProfile.lastLoginAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-
-      const remotePrefs = (bundle.preferences || {}) as Partial<CloudUserPreferences>;
-      const resolvedPrefs: CloudUserPreferences = {
-        selectedTheme: remotePrefs.selectedTheme || DEFAULT_CLOUD_PREFS.selectedTheme,
-        selectedLanguage: remotePrefs.selectedLanguage || DEFAULT_CLOUD_PREFS.selectedLanguage,
-        selectedBadgeAnimation:
-          remotePrefs.selectedBadgeAnimation || DEFAULT_CLOUD_PREFS.selectedBadgeAnimation,
-        alarmTone: remotePrefs.alarmTone || DEFAULT_CLOUD_PREFS.alarmTone,
-        customRingtoneName:
-          remotePrefs.customRingtoneName !== undefined ? remotePrefs.customRingtoneName : null,
-        customRingtoneData:
-          remotePrefs.customRingtoneData !== undefined ? remotePrefs.customRingtoneData : null,
-        onboardingCompleted: Boolean(
-          remotePrefs.onboardingCompleted || resolvedProfile.onboardingCompleted
-        ),
-      };
-
-      const hydratedBreakSettings: BreakSettings = bundle.breakSettings || DEFAULT_BREAK_SETTINGS;
-      const hydratedRankingStats = (bundle.rankingStats as CloudRankingStats | null) || null;
-
-      writeGoalsCache(target.uid, bundle.goals);
-      writeAchievementsCache(target.uid, bundle.achievements);
-      writeLocalActivity(target.uid, bundle.activities);
-
-      activeSessionUidRef.current = target.uid;
-      isSessionHydratedRef.current = true;
-      setActiveSyncUid(target.uid);
-      cloudProfileRef.current = resolvedProfile;
-      cloudPrefsRef.current = resolvedPrefs;
-
-      adminModeRef.current = 'impersonating';
-      setAdminMode('impersonating');
-      setAccessedUser(target);
-      setAuthUser(targetAuthUser);
-      setActiveTab('home');
-
-      tasksRef.current = bundle.tasks;
-      setTasks(bundle.tasks);
-      setCompletions(bundle.completions);
-      setReminders(bundle.reminders);
-      workoutsRef.current = bundle.workouts;
-      setWorkouts(bundle.workouts);
-      bodyMeasurementsRef.current = bundle.bodyMeasurements;
-      setBodyMeasurements(bundle.bodyMeasurements);
-      setBreakSettings(hydratedBreakSettings);
-      setCloudRankingStats(hydratedRankingStats);
-      setTheme(resolvedPrefs.selectedTheme);
-      setLanguage(resolvedPrefs.selectedLanguage);
-      setBadgeAnimationStyle(resolvedPrefs.selectedBadgeAnimation);
-      setAlarmSoundId(resolvedPrefs.alarmTone);
-      setUserData(mapProfileAndPrefsToUserData(resolvedProfile, resolvedPrefs));
-      setShowPermissionsSetup(false);
-      setShowProfileSetup(false);
-      setShowWalkthrough(false);
-
-      if (!isOfflineNow()) {
-        attachCloudListeners(target.uid);
-      }
-
-      setSyncStateDirect({
-        state: 'synced',
-        pendingCount: 0,
-        lastSyncedAt: new Date().toISOString(),
-        lastError: null,
-      });
-    } finally {
-      setAccessingUserUid(null);
-    }
-  };
-
   const handleReturnToAdminConsole = async () => {
     const currentTargetUid = authUserRef.current?.id;
     await flushPendingWorkspaceChanges(currentTargetUid);
     resetAllSessionState();
     lastPublishedLeaderboardSigRef.current = '';
-    setAccessedUser(null);
-    setAdminAccessError(null);
     adminModeRef.current = 'console';
     setAdminMode('console');
     setActiveTab('home');
@@ -3193,8 +3068,6 @@ function AppInner() {
   const handleSwitchToPersonalWorkspace = () => {
     const adminAccount = signedInAdminUserRef.current;
     if (!adminAccount) return;
-    setAccessedUser(null);
-    setAdminAccessError(null);
     adminModeRef.current = 'personal';
     setAdminMode('personal');
     setActiveTab('home');
@@ -3214,8 +3087,6 @@ function AppInner() {
 
   const handleLogout = async () => {
     const exitingUid = authUserRef.current?.id;
-    const wasImpersonating = adminModeRef.current === 'impersonating';
-    const adminUidToClear = signedInAdminUserRef.current?.id;
     await flushPendingWorkspaceChanges(exitingUid);
     try {
       window.localStorage.removeItem('taskmaster_last_uid');
@@ -3225,17 +3096,11 @@ function AppInner() {
     resetAllSessionState();
     setSignedInAdminUser(null);
     signedInAdminUserRef.current = null;
-    setAccessedUser(null);
     adminModeRef.current = 'personal';
     setAdminMode('personal');
-    setAdminAccessError(null);
     setAuthToken(null);
     setAuthUser(null);
-    if (!wasImpersonating) {
-      await clearLocalUserSessionCache(exitingUid);
-    } else if (adminUidToClear) {
-      await clearLocalUserSessionCache(adminUidToClear);
-    }
+    await clearLocalUserSessionCache(exitingUid);
     try {
       await signOut(auth);
     } catch {
@@ -3412,26 +3277,10 @@ function AppInner() {
             <span>Offline Mode — Changes are stored locally and sync automatically when online.</span>
           </div>
         )}
-        {adminAccessError && (
-          <div className="fixed bottom-4 right-4 z-[60] max-w-md rounded-xl border border-rose-500/40 bg-rose-950/95 text-rose-100 px-4 py-3 text-xs shadow-2xl flex items-center justify-between gap-3">
-            <span>{adminAccessError}</span>
-            <button
-              type="button"
-              onClick={() => setAdminAccessError(null)}
-              className="text-rose-300 hover:text-white font-semibold shrink-0 cursor-pointer"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
         <AdminDashboard
           adminEmail={signedInAdminUser.email}
           adminUid={signedInAdminUser.id}
           isDark={isDark}
-          accessingUid={accessingUserUid}
-          onAccessUserAccount={(target) => {
-            void handleAccessUserAccount(target);
-          }}
           onSwitchToPersonal={handleSwitchToPersonalWorkspace}
           onLogout={() => {
             void handleLogout();
@@ -3455,38 +3304,6 @@ function AppInner() {
         isDark ? 'bg-[#0B1120] text-neutral-200' : 'bg-neutral-50 text-neutral-800'
       }`}
     >
-      {/* Admin Viewing User Account Banner */}
-      {signedInAdminUser && adminMode === 'impersonating' && accessedUser && (
-        <div
-          className={`w-full px-3.5 sm:px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
-            isDark
-              ? 'bg-blue-950/80 border-blue-500/35 text-blue-100'
-              : 'bg-blue-600 border-blue-700 text-white'
-          }`}
-        >
-          <div className="flex items-center gap-2 min-w-0 text-xs">
-            <Shield className="w-4 h-4 shrink-0" />
-            <span className="font-semibold truncate">
-              Admin Access: {accessedUser.displayName} (@{accessedUser.username}) ·{' '}
-              {accessedUser.email}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              void handleReturnToAdminConsole();
-            }}
-            className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer ${
-              isDark
-                ? 'bg-blue-600 hover:bg-blue-500 text-white'
-                : 'bg-white text-blue-700 hover:bg-blue-50'
-            }`}
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Admin Console</span>
-          </button>
-        </div>
-      )}
 
       {/* Badge Achievement Celebration Animation */}
       <BadgeUnlockCelebration

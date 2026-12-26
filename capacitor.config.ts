@@ -4,11 +4,19 @@ const config: CapacitorConfig = {
   appId: 'com.taskmaster.app',
   appName: 'TaskMaster',
   webDir: 'dist',
+  server: {
+    androidScheme: 'https',
+    cleartext: false,
+  },
+  android: {
+    allowMixedContent: false,
+    webContentsDebuggingEnabled: false,
+    backgroundColor: '#0B1120',
+  },
   plugins: {
     LocalNotifications: {
-      smallIcon: "ic_stat_icon_config_sample",
-      iconColor: "#488AFF",
-      sound: "beep.wav",
+      smallIcon: 'ic_stat_notification',
+      iconColor: '#3B82F6',
     },
   },
 };

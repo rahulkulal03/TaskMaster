@@ -39,10 +39,6 @@ service cloud.firestore {
       );
     }
 
-    function isOwnerOrAdmin(userId) {
-      return isVerifiedOwner(userId) || isAdmin();
-    }
-
     function hasUserRoot(userId) {
       return existsAfter(/databases/$(database)/documents/users/$(userId));
     }
@@ -57,6 +53,26 @@ service cloud.firestore {
 
     function isOptBool(data, key) {
       return !(key in data) || data[key] is bool;
+    }
+
+    function isOptSafeAvatarUrl(data) {
+      return !('avatarUrl' in data) || (
+        data.avatarUrl is string &&
+        data.avatarUrl.size() <= 350000 &&
+        (
+          data.avatarUrl == '' ||
+          data.avatarUrl.matches('^https://.*') ||
+          data.avatarUrl.matches('^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$')
+        )
+      );
+    }
+
+    function isOptSafeHttpUrl(data, key, maxLen) {
+      return !(key in data) || (
+        data[key] is string &&
+        data[key].size() <= maxLen &&
+        (data[key] == '' || data[key].matches('^https?://.*'))
+      );
     }
 
     // Validation Blueprints
@@ -94,7 +110,7 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ])
-        && data.uid is string && data.uid == userId && (data.uid == request.auth.uid || isAdmin())
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.username is string && data.username.size() >= 1 && data.username.size() <= 64
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && data.email is string && data.email.size() <= 254
@@ -109,7 +125,7 @@ service cloud.firestore {
         && (!('heightUnit' in data) || data.heightUnit in ['cm', 'ft'])
         && isOptStr(data, 'weight', 24)
         && (!('weightUnit' in data) || data.weightUnit in ['kg', 'lbs'])
-        && isOptStr(data, 'avatarUrl', 350000)
+        && isOptSafeAvatarUrl(data)
         && isOptStr(data, 'accountCreatedAt', 40)
         && isOptStr(data, 'lastLoginAt', 40)
         && data.createdAt is timestamp
@@ -139,7 +155,7 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ])
-        && data.uid is string && data.uid == userId && (data.uid == request.auth.uid || isAdmin())
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.selectedTheme is string && data.selectedTheme.size() >= 1 && data.selectedTheme.size() <= 40
         && data.selectedLanguage is string && data.selectedLanguage.size() >= 1 && data.selectedLanguage.size() <= 16
         && data.selectedBadgeAnimation is string && data.selectedBadgeAnimation.size() >= 1 && data.selectedBadgeAnimation.size() <= 64
@@ -154,7 +170,7 @@ service cloud.firestore {
     function isValidBreakSettings(data, userId) {
       return data.keys().hasAll(['uid', 'sundayBreakEnabled', 'breakDates', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'sundayBreakEnabled', 'breakDates', 'createdAt', 'updatedAt'])
-        && data.uid is string && data.uid == userId && (data.uid == request.auth.uid || isAdmin())
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.sundayBreakEnabled is bool
         && data.breakDates is list && data.breakDates.size() <= 365
         && (data.breakDates.size() == 0 || (data.breakDates[0] is string && data.breakDates[0].size() <= 20))
@@ -188,7 +204,7 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ])
-        && data.uid is string && data.uid == userId && (data.uid == request.auth.uid || isAdmin())
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.currentStreak is number && data.currentStreak >= 0 && data.currentStreak <= 100000
         && data.longestStreak is number && data.longestStreak >= 0 && data.longestStreak <= 100000
         && data.rankPoints is number && data.rankPoints >= 0 && data.rankPoints <= 1000000
@@ -220,7 +236,7 @@ service cloud.firestore {
           'updatedAt'
         ])
         && data.id is string && data.id == habitId
-        && data.uid is string && data.uid == userId && (data.uid == request.auth.uid || isAdmin())
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
         && data.isStarred is bool
         && data.archived is bool
@@ -240,7 +256,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['id', 'uid', 'habitId', 'dates', 'createdAt', 'updatedAt'])
         && data.id is string && data.id == habitId
         && data.habitId is string && data.habitId == habitId
-        && data.uid is string && data.uid == userId && (data.uid == request.auth.uid || isAdmin())
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.dates is map && data.dates.size() <= 5000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -263,7 +279,7 @@ service cloud.firestore {
           'updatedAt'
         ])
         && data.id is string && data.id == reminderId
-        && data.uid is string && data.uid == userId && (data.uid == request.auth.uid || isAdmin())
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && isOptStr(data, 'text', 300)
         && isOptStr(data, 'taskName', 200)
         && isOptStr(data, 'taskId', 128)
@@ -280,7 +296,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'uid', 'date', 'exercises', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'uid', 'name', 'date', 'completed', 'exercises', 'createdAt', 'updatedAt'])
         && data.id is string && data.id == workoutId
-        && data.uid is string && data.uid == userId && (data.uid == request.auth.uid || isAdmin())
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && isOptStr(data, 'name', 160)
         && data.date is string && data.date.size() >= 10 && data.date.size() <= 20
         && isOptBool(data, 'completed')
@@ -304,7 +320,7 @@ service cloud.firestore {
           'updatedAt'
         ])
         && data.id is string && data.id == entryId
-        && data.uid is string && data.uid == userId && (data.uid == request.auth.uid || isAdmin())
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.date is string && data.date.size() >= 10 && data.date.size() <= 20
         && data.unit is string && data.unit in ['in', 'cm']
         && data.measurements is map && data.measurements.size() <= 30
@@ -343,7 +359,7 @@ service cloud.firestore {
           'updatedAt'
         ])
         && data.id is string && data.id == goalId
-        && data.uid is string && data.uid == userId && (data.uid == request.auth.uid || isAdmin())
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
         && data.description is string && data.description.size() <= 1000
         && data.category is string && data.category in ['Fitness', 'Education', 'Career', 'Personal Development', 'Health', 'Other']
@@ -370,7 +386,7 @@ service cloud.firestore {
           'updatedAt'
         ])
         && data.id is string && data.id == achievementId
-        && data.uid is string && data.uid == userId && (data.uid == request.auth.uid || isAdmin())
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.achievementType is string && data.achievementType in ['milestone', 'rank']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
         && data.description is string && data.description.size() <= 400
@@ -384,7 +400,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'uid', 'activityType', 'description', 'date', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['id', 'uid', 'activityType', 'description', 'date', 'metadata', 'createdAt', 'updatedAt'])
         && data.id is string && data.id == activityId
-        && data.uid is string && data.uid == userId && (data.uid == request.auth.uid || isAdmin())
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.activityType is string && data.activityType.size() >= 1 && data.activityType.size() <= 60
         && data.description is string && data.description.size() >= 1 && data.description.size() <= 400
         && data.date is string && data.date.size() >= 10 && data.date.size() <= 20
@@ -416,7 +432,7 @@ service cloud.firestore {
           'createdAt',
           'updatedAt'
         ])
-        && data.uid is string && data.uid == userId && (data.uid == request.auth.uid || isAdmin())
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.username is string && data.username.size() >= 1 && data.username.size() <= 64
         && data.currentRank is string && data.currentRank.size() <= 64
         && data.rankPoints is number && data.rankPoints >= 0 && data.rankPoints <= 1000000
@@ -461,6 +477,40 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidFeedbackUpdate(data, feedbackId) {
+      return data.keys().hasAll([
+          'id',
+          'uid',
+          'category',
+          'message',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'uid',
+          'username',
+          'email',
+          'category',
+          'message',
+          'appVersion',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == feedbackId
+        && data.uid is string && data.uid == existing().uid
+        && isOptStr(data, 'username', 64)
+        && isOptStr(data, 'email', 254)
+        && isOptStr(data, 'appVersion', 32)
+        && data.category is string && data.category in ['bug', 'wrong_data', 'idea', 'other']
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 2000
+        && data.status is string && data.status in ['new', 'reviewed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidAppRelease(data) {
       return data is map
         && data.keys().hasOnly([
@@ -473,7 +523,7 @@ service cloud.firestore {
         ])
         && data.version is string && data.version.size() >= 1 && data.version.size() <= 32
         && data.notes is string && data.notes.size() >= 1 && data.notes.size() <= 2000
-        && isOptStr(data, 'downloadUrl', 500)
+        && isOptSafeHttpUrl(data, 'downloadUrl', 500)
         && data.forceNotice is bool
         && isOptStr(data, 'publishedBy', 254)
         && data.updatedAt is timestamp;
@@ -486,23 +536,22 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // 1. User Root Profile (private PII; listing restricted strictly to verified Admin)
+    // 1. User Root Profile (Admin: read-only profile inspection; Writes: owner only)
     match /users/{userId} {
-      allow get: if isOwnerOrAdmin(userId) && isValidId(userId);
+      allow get: if (isVerifiedOwner(userId) || isAdmin()) && isValidId(userId);
       allow list: if isAdmin();
-      allow create: if isOwnerOrAdmin(userId)
+      allow create: if isVerifiedOwner(userId)
         && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isOwnerOrAdmin(userId)
+      allow update: if isVerifiedOwner(userId)
         && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
           incoming().diff(existing()).affectedKeys().hasOnly(['lastLoginAt', 'updatedAt']) ||
           incoming().diff(existing()).affectedKeys().hasOnly([
             'username',
@@ -525,112 +574,103 @@ service cloud.firestore {
         );
       allow delete: if false;
 
-      // 2. Preferences
+      // 2. Preferences (Strictly private owner only; no admin read/write)
       match /preferences/{prefId} {
-        allow get: if isOwnerOrAdmin(userId) && isValidId(prefId) && (resource == null || isAdmin() || existing().uid == userId);
-        allow list: if isAdmin() || (isVerifiedOwner(userId) && existing().uid == userId);
-        allow create: if isOwnerOrAdmin(userId)
+        allow get: if isVerifiedOwner(userId) && isValidId(prefId) && (resource == null || existing().uid == userId);
+        allow list: if isVerifiedOwner(userId) && existing().uid == userId;
+        allow create: if isVerifiedOwner(userId)
           && isValidId(prefId)
           && isValidUserPreferences(incoming(), userId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && hasUserRoot(userId);
-        allow update: if isOwnerOrAdmin(userId)
+        allow update: if isVerifiedOwner(userId)
           && isValidId(prefId)
           && isValidUserPreferences(incoming(), userId)
           && incoming().uid == existing().uid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && hasUserRoot(userId)
-          && (
-            isAdmin() ||
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'selectedTheme',
-              'selectedLanguage',
-              'selectedBadgeAnimation',
-              'alarmTone',
-              'customRingtoneName',
-              'customRingtoneData',
-              'onboardingCompleted',
-              'updatedAt'
-            ])
-          );
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'selectedTheme',
+            'selectedLanguage',
+            'selectedBadgeAnimation',
+            'alarmTone',
+            'customRingtoneName',
+            'customRingtoneData',
+            'onboardingCompleted',
+            'updatedAt'
+          ]);
         allow delete: if false;
       }
 
-      // 3. Break Settings
+      // 3. Break Settings (Strictly private owner only; no admin read/write)
       match /breakSettings/{settingId} {
-        allow get: if isOwnerOrAdmin(userId) && isValidId(settingId) && (resource == null || isAdmin() || existing().uid == userId);
-        allow list: if isAdmin() || (isVerifiedOwner(userId) && existing().uid == userId);
-        allow create: if isOwnerOrAdmin(userId)
+        allow get: if isVerifiedOwner(userId) && isValidId(settingId) && (resource == null || existing().uid == userId);
+        allow list: if isVerifiedOwner(userId) && existing().uid == userId;
+        allow create: if isVerifiedOwner(userId)
           && isValidId(settingId)
           && isValidBreakSettings(incoming(), userId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && hasUserRoot(userId);
-        allow update: if isOwnerOrAdmin(userId)
+        allow update: if isVerifiedOwner(userId)
           && isValidId(settingId)
           && isValidBreakSettings(incoming(), userId)
           && incoming().uid == existing().uid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && hasUserRoot(userId)
-          && (
-            isAdmin() ||
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'sundayBreakEnabled',
-              'breakDates',
-              'updatedAt'
-            ])
-          );
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'sundayBreakEnabled',
+            'breakDates',
+            'updatedAt'
+          ]);
         allow delete: if false;
       }
 
-      // 4. Ranking Stats
+      // 4. Ranking Stats (Strictly private owner only; no admin read/write)
       match /rankingStats/{statId} {
-        allow get: if isOwnerOrAdmin(userId) && isValidId(statId) && (resource == null || isAdmin() || existing().uid == userId);
-        allow list: if isAdmin() || (isVerifiedOwner(userId) && existing().uid == userId);
-        allow create: if isOwnerOrAdmin(userId)
+        allow get: if isVerifiedOwner(userId) && isValidId(statId) && (resource == null || existing().uid == userId);
+        allow list: if isVerifiedOwner(userId) && existing().uid == userId;
+        allow create: if isVerifiedOwner(userId)
           && isValidId(statId)
           && isValidRankingStats(incoming(), userId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && hasUserRoot(userId);
-        allow update: if isOwnerOrAdmin(userId)
+        allow update: if isVerifiedOwner(userId)
           && isValidId(statId)
           && isValidRankingStats(incoming(), userId)
           && incoming().uid == existing().uid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && hasUserRoot(userId)
-          && (
-            isAdmin() ||
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'currentStreak',
-              'longestStreak',
-              'rankPoints',
-              'currentRank',
-              'totalCompletedDays',
-              'lastCompletedDate',
-              'unlockedBadges',
-              'eliteAchievedDate',
-              'updatedAt'
-            ])
-          );
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'currentStreak',
+            'longestStreak',
+            'rankPoints',
+            'currentRank',
+            'totalCompletedDays',
+            'lastCompletedDate',
+            'unlockedBadges',
+            'eliteAchievedDate',
+            'updatedAt'
+          ]);
         allow delete: if false;
       }
 
-      // 5. Habits
+      // 5. Habits / Daily Tasks (Admin: read-only inspection; Writes: owner only)
       match /habits/{habitId} {
-        allow get: if isOwnerOrAdmin(userId) && isValidId(habitId) && (resource == null || isAdmin() || existing().uid == userId);
-        allow list: if isAdmin() || (isVerifiedOwner(userId) && existing().uid == userId);
-        allow create: if isOwnerOrAdmin(userId)
+        allow get: if (isVerifiedOwner(userId) || isAdmin()) && isValidId(habitId) && (resource == null || existing().uid == userId);
+        allow list: if (isVerifiedOwner(userId) || isAdmin()) && existing().uid == userId;
+        allow create: if isVerifiedOwner(userId)
           && isValidId(habitId)
           && isValidHabit(incoming(), userId, habitId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && hasUserRoot(userId);
-        allow update: if isOwnerOrAdmin(userId)
+        allow update: if isVerifiedOwner(userId)
           && isValidId(habitId)
           && isValidHabit(incoming(), userId, habitId)
           && incoming().id == existing().id
@@ -639,24 +679,23 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && hasUserRoot(userId)
           && (
-            isAdmin() ||
             incoming().diff(existing()).affectedKeys().hasOnly(['title', 'isStarred', 'category', 'priority', 'color', 'icon', 'reminderTime', 'reminderEnabled', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'updatedAt'])
           );
-        allow delete: if isOwnerOrAdmin(userId) && isValidId(habitId) && existing().uid == userId;
+        allow delete: if isVerifiedOwner(userId) && isValidId(habitId) && existing().uid == userId;
       }
 
-      // 6. Habit Completions
+      // 6. Habit Completions (Admin: read-only daily task completion view; Writes: owner only)
       match /completions/{habitId} {
-        allow get: if isOwnerOrAdmin(userId) && isValidId(habitId) && (resource == null || isAdmin() || existing().uid == userId);
-        allow list: if isAdmin() || (isVerifiedOwner(userId) && existing().uid == userId);
-        allow create: if isOwnerOrAdmin(userId)
+        allow get: if (isVerifiedOwner(userId) || isAdmin()) && isValidId(habitId) && (resource == null || existing().uid == userId);
+        allow list: if (isVerifiedOwner(userId) || isAdmin()) && existing().uid == userId;
+        allow create: if isVerifiedOwner(userId)
           && isValidId(habitId)
           && isValidHabitCompletion(incoming(), userId, habitId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && hasUserRoot(userId);
-        allow update: if isOwnerOrAdmin(userId)
+        allow update: if isVerifiedOwner(userId)
           && isValidId(habitId)
           && isValidHabitCompletion(incoming(), userId, habitId)
           && incoming().id == existing().id
@@ -665,24 +704,21 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && hasUserRoot(userId)
-          && (
-            isAdmin() ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['dates', 'updatedAt'])
-          );
-        allow delete: if isOwnerOrAdmin(userId) && isValidId(habitId) && existing().uid == userId;
+          && incoming().diff(existing()).affectedKeys().hasOnly(['dates', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(habitId) && existing().uid == userId;
       }
 
-      // 7. Reminders
+      // 7. Reminders (Admin: read-only inspection; Writes: owner only)
       match /reminders/{reminderId} {
-        allow get: if isOwnerOrAdmin(userId) && isValidId(reminderId) && (resource == null || isAdmin() || existing().uid == userId);
-        allow list: if isAdmin() || (isVerifiedOwner(userId) && existing().uid == userId);
-        allow create: if isOwnerOrAdmin(userId)
+        allow get: if (isVerifiedOwner(userId) || isAdmin()) && isValidId(reminderId) && (resource == null || existing().uid == userId);
+        allow list: if (isVerifiedOwner(userId) || isAdmin()) && existing().uid == userId;
+        allow create: if isVerifiedOwner(userId)
           && isValidId(reminderId)
           && isValidReminder(incoming(), userId, reminderId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && hasUserRoot(userId);
-        allow update: if isOwnerOrAdmin(userId)
+        allow update: if isVerifiedOwner(userId)
           && isValidId(reminderId)
           && isValidReminder(incoming(), userId, reminderId)
           && incoming().id == existing().id
@@ -691,24 +727,23 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && hasUserRoot(userId)
           && (
-            isAdmin() ||
             incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'notified', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly(['text', 'date', 'time', 'completed', 'notified', 'enabled', 'updatedAt'])
           );
-        allow delete: if isOwnerOrAdmin(userId) && isValidId(reminderId) && existing().uid == userId;
+        allow delete: if isVerifiedOwner(userId) && isValidId(reminderId) && existing().uid == userId;
       }
 
-      // 8. Workouts
+      // 8. Workouts (Strictly private owner only; no admin read/write)
       match /workouts/{workoutId} {
-        allow get: if isOwnerOrAdmin(userId) && isValidId(workoutId) && (resource == null || isAdmin() || existing().uid == userId);
-        allow list: if isAdmin() || (isVerifiedOwner(userId) && existing().uid == userId);
-        allow create: if isOwnerOrAdmin(userId)
+        allow get: if isVerifiedOwner(userId) && isValidId(workoutId) && (resource == null || existing().uid == userId);
+        allow list: if isVerifiedOwner(userId) && existing().uid == userId;
+        allow create: if isVerifiedOwner(userId)
           && isValidId(workoutId)
           && isValidWorkout(incoming(), userId, workoutId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && hasUserRoot(userId);
-        allow update: if isOwnerOrAdmin(userId)
+        allow update: if isVerifiedOwner(userId)
           && isValidId(workoutId)
           && isValidWorkout(incoming(), userId, workoutId)
           && incoming().id == existing().id
@@ -716,24 +751,21 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && hasUserRoot(userId)
-          && (
-            isAdmin() ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'completed', 'exercises', 'updatedAt'])
-          );
-        allow delete: if isOwnerOrAdmin(userId) && isValidId(workoutId) && existing().uid == userId;
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'completed', 'exercises', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(workoutId) && existing().uid == userId;
       }
 
-      // 9. Body Measurements
+      // 9. Body Measurements (Strictly private owner only; no admin read/write)
       match /bodyMeasurements/{entryId} {
-        allow get: if isOwnerOrAdmin(userId) && isValidId(entryId) && (resource == null || isAdmin() || existing().uid == userId);
-        allow list: if isAdmin() || (isVerifiedOwner(userId) && existing().uid == userId);
-        allow create: if isOwnerOrAdmin(userId)
+        allow get: if isVerifiedOwner(userId) && isValidId(entryId) && (resource == null || existing().uid == userId);
+        allow list: if isVerifiedOwner(userId) && existing().uid == userId;
+        allow create: if isVerifiedOwner(userId)
           && isValidId(entryId)
           && isValidBodyMeasurement(incoming(), userId, entryId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && hasUserRoot(userId);
-        allow update: if isOwnerOrAdmin(userId)
+        allow update: if isVerifiedOwner(userId)
           && isValidId(entryId)
           && isValidBodyMeasurement(incoming(), userId, entryId)
           && incoming().id == existing().id
@@ -741,24 +773,21 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && hasUserRoot(userId)
-          && (
-            isAdmin() ||
-            incoming().diff(existing()).affectedKeys().hasOnly(['unit', 'measurements', 'previousMeasurements', 'notes', 'updatedAt'])
-          );
-        allow delete: if isOwnerOrAdmin(userId) && isValidId(entryId) && existing().uid == userId;
+          && incoming().diff(existing()).affectedKeys().hasOnly(['unit', 'measurements', 'previousMeasurements', 'notes', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(entryId) && existing().uid == userId;
       }
 
-      // 10. Goals
+      // 10. Goals (Strictly private owner only; no admin read/write)
       match /goals/{goalId} {
-        allow get: if isOwnerOrAdmin(userId) && isValidId(goalId) && (resource == null || isAdmin() || existing().uid == userId);
-        allow list: if isAdmin() || (isVerifiedOwner(userId) && existing().uid == userId);
-        allow create: if isOwnerOrAdmin(userId)
+        allow get: if isVerifiedOwner(userId) && isValidId(goalId) && (resource == null || existing().uid == userId);
+        allow list: if isVerifiedOwner(userId) && existing().uid == userId;
+        allow create: if isVerifiedOwner(userId)
           && isValidId(goalId)
           && isValidGoal(incoming(), userId, goalId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && hasUserRoot(userId);
-        allow update: if isOwnerOrAdmin(userId)
+        allow update: if isVerifiedOwner(userId)
           && isValidId(goalId)
           && isValidGoal(incoming(), userId, goalId)
           && incoming().id == existing().id
@@ -766,33 +795,30 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && hasUserRoot(userId)
-          && (
-            isAdmin() ||
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'title',
-              'description',
-              'category',
-              'targetDate',
-              'priority',
-              'progress',
-              'completed',
-              'updatedAt'
-            ])
-          );
-        allow delete: if isOwnerOrAdmin(userId) && isValidId(goalId) && existing().uid == userId;
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'description',
+            'category',
+            'targetDate',
+            'priority',
+            'progress',
+            'completed',
+            'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(goalId) && existing().uid == userId;
       }
 
-      // 11. Achievements
+      // 11. Achievements (Strictly private owner only; no admin read/write)
       match /achievements/{achievementId} {
-        allow get: if isOwnerOrAdmin(userId) && isValidId(achievementId) && (resource == null || isAdmin() || existing().uid == userId);
-        allow list: if isAdmin() || (isVerifiedOwner(userId) && existing().uid == userId);
-        allow create: if isOwnerOrAdmin(userId)
+        allow get: if isVerifiedOwner(userId) && isValidId(achievementId) && (resource == null || existing().uid == userId);
+        allow list: if isVerifiedOwner(userId) && existing().uid == userId;
+        allow create: if isVerifiedOwner(userId)
           && isValidId(achievementId)
           && isValidAchievement(incoming(), userId, achievementId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && hasUserRoot(userId);
-        allow update: if isOwnerOrAdmin(userId)
+        allow update: if isVerifiedOwner(userId)
           && isValidId(achievementId)
           && isValidAchievement(incoming(), userId, achievementId)
           && (!existing().unlocked || incoming().unlocked == true)
@@ -801,63 +827,57 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && hasUserRoot(userId)
-          && (
-            isAdmin() ||
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'title',
-              'description',
-              'unlocked',
-              'unlockedAt',
-              'updatedAt'
-            ])
-          );
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'description',
+            'unlocked',
+            'unlockedAt',
+            'updatedAt'
+          ]);
         allow delete: if false;
       }
 
-      // 12. Activities
+      // 12. Activities (Strictly private owner only; no admin read/write)
       match /activities/{activityId} {
-        allow get: if isOwnerOrAdmin(userId) && isValidId(activityId) && (resource == null || isAdmin() || existing().uid == userId);
-        allow list: if isAdmin() || (isVerifiedOwner(userId) && existing().uid == userId);
-        allow create: if isOwnerOrAdmin(userId)
+        allow get: if isVerifiedOwner(userId) && isValidId(activityId) && (resource == null || existing().uid == userId);
+        allow list: if isVerifiedOwner(userId) && existing().uid == userId;
+        allow create: if isVerifiedOwner(userId)
           && isValidId(activityId)
           && isValidActivityEntry(incoming(), userId, activityId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && hasUserRoot(userId);
         allow update: if false;
-        allow delete: if isOwnerOrAdmin(userId) && isValidId(activityId) && existing().uid == userId;
+        allow delete: if isVerifiedOwner(userId) && isValidId(activityId) && existing().uid == userId;
       }
     }
 
-    // 13. Public Non-PII World Leaderboard
+    // 13. Public Non-PII World Leaderboard (Writes: owner only)
     match /leaderboard/{userId} {
       allow get: if isVerified() && isValidId(userId);
       allow list: if isVerified() && existing().rankPoints >= 0;
-      allow create: if isOwnerOrAdmin(userId)
+      allow create: if isVerifiedOwner(userId)
         && isValidId(userId)
         && isValidLeaderboardEntry(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && hasUserRoot(userId);
-      allow update: if isOwnerOrAdmin(userId)
+      allow update: if isVerifiedOwner(userId)
         && isValidId(userId)
         && isValidLeaderboardEntry(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && hasUserRoot(userId)
-        && (
-          isAdmin() ||
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'username',
-            'currentRank',
-            'rankPoints',
-            'currentStreak',
-            'longestStreak',
-            'unlockedBadgeCount',
-            'updatedAt'
-          ])
-        );
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'username',
+          'currentRank',
+          'rankPoints',
+          'currentStreak',
+          'longestStreak',
+          'unlockedBadgeCount',
+          'updatedAt'
+        ]);
       allow delete: if false;
     }
 
@@ -874,7 +894,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow update: if isAdmin()
         && isValidId(feedbackId)
-        && isValidFeedbackEntry(incoming(), feedbackId)
+        && isValidFeedbackUpdate(incoming(), feedbackId)
         && incoming().id == existing().id
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt

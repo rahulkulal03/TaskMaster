@@ -7,6 +7,7 @@ import {
   subDays,
   subMonths,
 } from 'date-fns';
+import { getOfflineMutationQueue } from '../services/offlineStore';
 import {
   ActivityLogItem,
   BreakSettings,
@@ -401,12 +402,29 @@ export async function fetchUserActivities(uid: string, maxItems: number = 20): P
   items: ActivityLogItem[];
   fromCache: boolean;
 }> {
+  const localItems = readLocalActivity(uid);
   const remoteItems = await fetchCloudActivities(uid);
   if (remoteItems !== null) {
-    writeLocalActivity(uid, remoteItems);
-    return { items: remoteItems.slice(0, maxItems), fromCache: false };
+    const queue = await getOfflineMutationQueue(uid).catch(() => []);
+    const pendingActivityIds = new Set<string>();
+    for (const op of queue) {
+      if (op.kind === 'activity_log' || op.kind === 'activity_entry') {
+        const pendingItem = (op.payload?.item || op.payload) as ActivityLogItem | undefined;
+        if (pendingItem?.id) pendingActivityIds.add(pendingItem.id);
+      }
+    }
+
+    const remoteIds = new Set(remoteItems.map((item) => item.id));
+    const unsyncedLocal = localItems.filter(
+      (item) => pendingActivityIds.has(item.id) && !remoteIds.has(item.id)
+    );
+    const merged = [...unsyncedLocal, ...remoteItems].sort((a, b) =>
+      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    );
+    writeLocalActivity(uid, merged);
+    return { items: merged.slice(0, maxItems), fromCache: unsyncedLocal.length > 0 };
   }
-  return { items: readLocalActivity(uid).slice(0, maxItems), fromCache: true };
+  return { items: localItems.slice(0, maxItems), fromCache: true };
 }
 
 export function getMonthLabel(date: Date = new Date()): { current: string; prev: string } {

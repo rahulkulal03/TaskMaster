@@ -57,6 +57,7 @@ import {
 import { translateTerm } from '../translations';
 import { capitalizeNameInput, formatPersonName } from '../utils/name';
 import { APP_PERMISSIONS_EVENT, getDevicePermissions } from '../utils/permissions';
+import { sanitizeAvatarUrl } from '../utils/urlSafety';
 
 interface ProfileProps {
   isDark: boolean;
@@ -117,7 +118,7 @@ export function Profile({
   const [weight, setWeight] = useState(userData?.weight || '');
   const [weightUnit, setWeightUnit] = useState<'kg' | 'lbs'>(userData?.weightUnit || 'kg');
   const [gender, setGender] = useState(userData?.gender || '');
-  const [avatarUrl, setAvatarUrl] = useState<string>(userData?.avatarUrl || '');
+  const [avatarUrl, setAvatarUrl] = useState<string>(sanitizeAvatarUrl(userData?.avatarUrl) || '');
 
   // Preferences
   const [selectedLanguage, setSelectedLanguage] = useState(language || 'en');
@@ -203,7 +204,7 @@ export function Profile({
       if (userData.weightUnit) setWeightUnit(userData.weightUnit);
       setGender(userData.gender || '');
       if (userData.alarmSound) setSelectedAlarm(userData.alarmSound);
-      setAvatarUrl(userData.avatarUrl || '');
+      setAvatarUrl(sanitizeAvatarUrl(userData.avatarUrl) || '');
       setCustomSoundName(userData.customRingtoneName ?? null);
     } else {
       setAvatarUrl('');
@@ -266,7 +267,8 @@ export function Profile({
       const base64 = event.target?.result as string;
       if (!base64) return;
       const compressed = await compressAvatarDataUrl(base64, 220000);
-      const finalUrl = compressed || (base64.length <= 340000 ? base64 : '');
+      const candidateUrl = compressed || (base64.length <= 340000 ? base64 : '');
+      const finalUrl = sanitizeAvatarUrl(candidateUrl);
       if (!finalUrl) return;
       setAvatarUrl(finalUrl);
       if (onUpdateProfile) {
@@ -576,9 +578,9 @@ export function Profile({
         {/* Profile Picture with Camera Action Badge */}
         <div className="relative group">
           <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden border-2 border-blue-500/40 relative bg-slate-800 shadow-xl flex items-center justify-center">
-            {avatarUrl ? (
+            {sanitizeAvatarUrl(avatarUrl) ? (
               <img 
-                src={avatarUrl} 
+                src={sanitizeAvatarUrl(avatarUrl)} 
                 alt={displayName} 
                 className="w-full h-full object-cover"
               />

@@ -34,6 +34,7 @@ export type OfflineMutationKind =
   | 'goal_create'
   | 'goal_update'
   | 'goal_delete'
+  | 'leaderboard_sync'
   | 'activity_entry'
   | 'activity_log';
 

@@ -15,6 +15,7 @@ import {
   readLocalPublishedRelease,
   suggestNextAppVersion,
 } from '../services/firestoreSync';
+import { isValidOptionalHttpUrlInput } from '../utils/urlSafety';
 
 interface AdminNewUpdateModalProps {
   isOpen: boolean;
@@ -65,6 +66,13 @@ export function AdminNewUpdateModal({
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (publishing) return;
+    if (!isValidOptionalHttpUrlInput(downloadUrlInput)) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Download URL must start with https:// or http:// (or leave blank).',
+      });
+      return;
+    }
     setPublishing(true);
     setStatusMessage(null);
 

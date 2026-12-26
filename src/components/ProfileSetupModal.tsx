@@ -3,6 +3,7 @@ import { Camera, Check, User } from 'lucide-react';
 import { translateTerm } from '../translations';
 import { capitalizeNameInput, formatPersonName } from '../utils/name';
 import { compressAvatarDataUrl } from '../services/localSync';
+import { sanitizeAvatarUrl } from '../utils/urlSafety';
 
 interface ProfileSetupModalProps {
   userData?: any;
@@ -35,7 +36,7 @@ export function ProfileSetupModal({ userData, language = 'en', isDark = true, on
   const [gender, setGender] = useState(userData?.gender || '');
 
   const [profileImage, setProfileImage] = useState<string | null>(
-    userData?.avatarUrl || userData?.photoURL || null
+    sanitizeAvatarUrl(userData?.avatarUrl || userData?.photoURL) || null
   );
 
   const [error, setError] = useState('');
@@ -114,7 +115,10 @@ export function ProfileSetupModal({ userData, language = 'en', isDark = true, on
       reader.onloadend = async () => {
         const base64 = reader.result as string;
         const compressed = await compressAvatarDataUrl(base64, 220000);
-        setProfileImage(compressed || base64);
+        const safe = sanitizeAvatarUrl(compressed || base64);
+        if (safe) {
+          setProfileImage(safe);
+        }
       };
       reader.readAsDataURL(file);
     }
@@ -148,6 +152,7 @@ export function ProfileSetupModal({ userData, language = 'en', isDark = true, on
       const compressedAvatar = profileImage
         ? await compressAvatarDataUrl(profileImage, 220000)
         : undefined;
+      const safeAvatar = compressedAvatar ? sanitizeAvatarUrl(compressedAvatar) : undefined;
 
       const updates: any = {
         firstName: cleanFirst,
@@ -159,7 +164,7 @@ export function ProfileSetupModal({ userData, language = 'en', isDark = true, on
         weight: weight.trim() || undefined,
         weightUnit,
         gender,
-        avatarUrl: compressedAvatar || undefined,
+        avatarUrl: safeAvatar || undefined,
         isProfileCreated: true,
         updatedAt: new Date().toISOString()
       };
@@ -201,8 +206,8 @@ export function ProfileSetupModal({ userData, language = 'en', isDark = true, on
           <div className="flex flex-col items-center pb-2">
             <div className="relative mb-2">
               <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden border-2 border-blue-500/40 bg-gradient-to-tr from-slate-900 via-slate-800 to-blue-950 shadow-xl flex items-center justify-center text-2xl sm:text-3xl font-black text-white select-none">
-                {profileImage ? (
-                  <img src={profileImage} alt="Profile" className="w-full h-full object-cover" />
+                {sanitizeAvatarUrl(profileImage) ? (
+                  <img src={sanitizeAvatarUrl(profileImage)} alt="Profile" className="w-full h-full object-cover" />
                 ) : initials ? (
                   <span>{initials}</span>
                 ) : (

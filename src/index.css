@@ -1249,3 +1249,34 @@ html[data-theme="sky"] .from-blue-700 { --tw-gradient-from: #0369A1 !important; 
 html[data-theme="sky"] .to-blue-500 { --tw-gradient-to: #0EA5E9 !important; }
 html[data-theme="sky"] .shadow-blue-500\/30,
 html[data-theme="sky"] .shadow-blue-600\/30 { --tw-shadow-color: rgba(2, 132, 199, 0.30) !important; }
+
+/* Theme-matched exercise card surface (solid/clean depth, zero white inset sheen) */
+:is(
+  html[data-theme="obsidian"],
+  html[data-theme="forest"],
+  html[data-theme="royal"],
+  html[data-theme="glass"],
+  html[data-theme="mint_glass"],
+  html[data-theme="violet_glass"],
+  html[data-theme="solar_glass"],
+  html[data-theme="stone_glass"]
+) .wt-exercise-card {
+  background: var(--theme-surface) !important;
+  border-color: var(--theme-border-subtle) !important;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36) !important;
+}
+
+:is(
+  html[data-theme="obsidian"],
+  html[data-theme="forest"],
+  html[data-theme="royal"],
+  html[data-theme="glass"],
+  html[data-theme="mint_glass"],
+  html[data-theme="violet_glass"],
+  html[data-theme="solar_glass"],
+  html[data-theme="stone_glass"]
+) .wt-exercise-card:hover {
+  background: var(--theme-card-hover) !important;
+  border-color: var(--theme-border) !important;
+}
+

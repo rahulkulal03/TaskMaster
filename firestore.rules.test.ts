@@ -195,18 +195,39 @@ export async function runSecurityRulesTests() {
     await assertFails(
       setDoc(doc(dbC, 'users/userC/habits/hab_orphan'), validHabitPayload('userC', 'hab_orphan'))
     );
+    await assertFails(
+      updateDoc(doc(dbA, 'users', 'userA'), {
+        avatarUrl: 'javascript:alert(1)',
+        updatedAt: serverTimestamp(),
+      })
+    );
 
-    // 13: Verified admin can list users, inspect userA subcollections (including missing docs), and update valid habit
+    // 13: Verified admin has read-only access to profiles, habits, completions, and reminders ONLY
     const dbAdmin = testEnv.authenticatedContext('adminUid', verifiedAdmin).firestore();
     await assertSucceeds(getDocs(collection(dbAdmin, 'users')));
     await assertSucceeds(getDoc(doc(dbAdmin, 'users', 'userA')));
-    await assertSucceeds(getDoc(doc(dbAdmin, 'users', 'userA', 'rankingStats', 'current')));
-    await assertSucceeds(getDoc(doc(dbA, 'users', 'userA', 'rankingStats', 'current')));
     await assertSucceeds(getDocs(collection(dbAdmin, 'users/userA/habits')));
     await assertSucceeds(
       getDocs(query(collection(dbAdmin, 'users/userA/habits'), where('uid', '==', 'userA')))
     );
-    await assertSucceeds(
+    await assertSucceeds(getDocs(collection(dbAdmin, 'users/userA/completions')));
+    await assertSucceeds(getDocs(collection(dbAdmin, 'users/userA/reminders')));
+    await assertSucceeds(getDoc(doc(dbA, 'users', 'userA', 'rankingStats', 'current')));
+
+    // Admin cannot read private subcollections (rankingStats, workouts, goals, preferences, etc.)
+    await assertFails(getDoc(doc(dbAdmin, 'users', 'userA', 'rankingStats', 'current')));
+    await assertFails(getDocs(collection(dbAdmin, 'users/userA/workouts')));
+    await assertFails(getDocs(collection(dbAdmin, 'users/userA/goals')));
+    await assertFails(getDocs(collection(dbAdmin, 'users/userA/preferences')));
+
+    // Admin cannot modify another user's profile or tasks
+    await assertFails(
+      updateDoc(doc(dbAdmin, 'users', 'userA'), {
+        displayName: 'Tampered',
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
       updateDoc(doc(dbAdmin, 'users/userA/habits/hab_ok'), {
         title: 'Updated by Admin',
         updatedAt: serverTimestamp(),

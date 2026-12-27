@@ -1350,7 +1350,7 @@ function AppInner() {
       void saveOfflineSnapshot(uid, payload);
     };
 
-    const timer = setTimeout(flushSnapshot, 120);
+    const timer = setTimeout(flushSnapshot, 500);
 
     const handlePageExit = () => {
       flushSnapshot();
@@ -1366,6 +1366,7 @@ function AppInner() {
   }, [authUser, buildCurrentSnapshotPayload]);
 
   const lastPublishedLeaderboardSigRef = useRef<string>('');
+  const lastAchievementMetricsSigRef = useRef<string>('');
 
   const rankingSummary = useMemo(
     () =>
@@ -1452,20 +1453,24 @@ function AppInner() {
     }
 
     const completedRemindersCount = reminders.filter((r) => Boolean(r.completed)).length;
-    const metrics = computeActivityAnalytics({
-      tasks,
-      completions,
-      workouts,
-      reminders,
-      completedRemindersCount,
-      breakSettings,
-      rankingStats: desiredStats,
-    });
-    void syncUnlockedAchievements({
-      uid,
-      metrics,
-      animationType: badgeAnimationStyle,
-    });
+    const achSig = `${uid}|${tasks.length}|${workouts.length}|${reminders.length}|${completedRemindersCount}|${breakSettings.sundayBreakEnabled}|${breakSettings.breakDates.length}|${desiredStats.currentStreak}|${desiredStats.longestStreak}|${desiredStats.rankPoints}|${desiredStats.totalCompletedDays}|${Object.keys(desiredStats.unlockedBadges).length}|${badgeAnimationStyle}`;
+    if (lastAchievementMetricsSigRef.current !== achSig) {
+      lastAchievementMetricsSigRef.current = achSig;
+      const metrics = computeActivityAnalytics({
+        tasks,
+        completions,
+        workouts,
+        reminders,
+        completedRemindersCount,
+        breakSettings,
+        rankingStats: desiredStats,
+      });
+      void syncUnlockedAchievements({
+        uid,
+        metrics,
+        animationType: badgeAnimationStyle,
+      });
+    }
   }, [
     authUser?.id,
     authUser?.username,

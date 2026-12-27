@@ -50,8 +50,8 @@ const UPDATES_SYNC_COOLDOWN_MS = 15 * 1000;
 const MAX_VIDEO_BYTES = 20 * 1024 * 1024; // Standard Telegram Bot API getFile limit
 
 // Strictly bounded in-memory LRU cache for fast repeat Range slicing & instant loops
-const VIDEO_BUFFER_CACHE_MAX_BYTES = 128 * 1024 * 1024; // 128 MB total ceiling (~90+ warm clips)
-const VIDEO_BUFFER_ITEM_MAX_BYTES = 6 * 1024 * 1024;    // Cache clips up to 6 MB each
+const VIDEO_BUFFER_CACHE_MAX_BYTES = 48 * 1024 * 1024; // 48 MB total ceiling (~35+ warm clips)
+const VIDEO_BUFFER_ITEM_MAX_BYTES = 4 * 1024 * 1024;   // Cache clips up to 4 MB each
 
 interface CachedVideoBuffer {
   buffer: Buffer;

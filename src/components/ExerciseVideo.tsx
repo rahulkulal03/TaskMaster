@@ -13,9 +13,9 @@ interface ExerciseVideoProps extends React.VideoHTMLAttributes<HTMLVideoElement>
   priority?: boolean;
 }
 
-// Lightweight concurrency gate so at most 6 uncached videos start buffering at once.
-// Keeps scrolling smooth while pre-warming upcoming cards just before they enter view.
-const MAX_CONCURRENT_LOADS = 6;
+// Keep concurrency at 3 so HTTP/1.1 browsers (6 connections per origin) always keep
+// at least 3 free connections for app API calls, auth, and smooth navigation.
+const MAX_CONCURRENT_LOADS = 3;
 let activeLoads = 0;
 const loadWaiters: Array<() => void> = [];
 
@@ -33,7 +33,7 @@ function acquireLoadSlot(): Promise<() => void> {
     const start = () => {
       activeLoads += 1;
       // Safety release so a slow or aborted video can never stall the queue
-      const safetyTimer = window.setTimeout(release, 3500);
+      const safetyTimer = window.setTimeout(release, 2800);
       resolve(() => {
         window.clearTimeout(safetyTimer);
         release();
@@ -49,12 +49,11 @@ function acquireLoadSlot(): Promise<() => void> {
 }
 
 /**
- * Flicker-free exercise video player:
- * - Resolves local in-app offline storage (Cache API) once per src and never
- *   revokes or remounts an already-playing video during scroll or batch downloads.
- * - Shows a minimal theme-matched spinner until the first frame is ready.
- * - Uses viewport-aware preloading + a 6-stream concurrency gate (modals pass `priority`).
- * - Pauses off-screen to free decoders and resumes instantly without remounting.
+ * Smooth, non-blocking exercise video player:
+ * - Caps concurrent uncached video streams at 3 so the browser never stalls UI/API requests.
+ * - Keeps active videos warm with zero flicker while in/near the viewport.
+ * - Releases hardware video decoders & blob URLs only when scrolled far off-screen (>1000px)
+ *   so large categories (77–99 exercises) never exhaust browser decoders or freeze the tab.
  */
 export function ExerciseVideo({
   src,
@@ -70,9 +69,9 @@ export function ExerciseVideo({
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const retryCountRef = useRef(0);
+  const retryTimerRef = useRef<number | null>(null);
   const releaseSlotRef = useRef<(() => void) | null>(null);
 
-  // Track active blob URL across renders so scroll/cache notifications never revoke it mid-playback
   const activeBlobUrlRef = useRef<string | null>(null);
   const resolvedForSrcRef = useRef<string>('');
   const isReadyRef = useRef(false);
@@ -82,10 +81,20 @@ export function ExerciseVideo({
   const [isNearViewport, setIsNearViewport] = useState(
     () => priority || typeof IntersectionObserver === 'undefined'
   );
+  const [isWithinKeepAliveRange, setIsWithinKeepAliveRange] = useState(
+    () => priority || typeof IntersectionObserver === 'undefined'
+  );
   const [resolvedSrc, setResolvedSrc] = useState<string>('');
   const [isReady, setIsReady] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
   const [cacheVersion, setCacheVersion] = useState(0);
+
+  const clearRetryTimer = () => {
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  };
 
   const releaseSlot = () => {
     if (releaseSlotRef.current) {
@@ -102,70 +111,106 @@ export function ExerciseVideo({
     }
   };
 
-  // Cleanup only on unmount
+  const unloadVideoElement = () => {
+    clearRetryTimer();
+    releaseSlot();
+    const el = videoRef.current;
+    if (el) {
+      try {
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
+      } catch {
+        // ignore cleanup errors
+      }
+    }
+    revokeActiveBlob();
+    resolvedForSrcRef.current = '';
+    isReadyRef.current = false;
+    setIsReady(false);
+    setResolvedSrc('');
+  };
+
   useEffect(() => {
     return () => {
-      releaseSlot();
-      revokeActiveBlob();
+      unloadVideoElement();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Only care about cache changes if this video isn't already smoothly playing from a blob
   useEffect(() => {
     return subscribeVideoCacheChanges(() => {
-      if (!activeBlobUrlRef.current && !isReadyRef.current) {
+      if (!activeBlobUrlRef.current && !isReadyRef.current && isNearViewport) {
         setCacheVersion((v) => v + 1);
       }
     });
-  }, []);
+  }, [isNearViewport]);
 
-  // Track whether this video card is in or approaching the viewport
+  // Dual viewport observers: play/load near viewport, release decoder only when far away
   useEffect(() => {
     if (priority) {
       setIsNearViewport(true);
+      setIsWithinKeepAliveRange(true);
       return;
     }
 
     const el = wrapperRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') {
       setIsNearViewport(true);
+      setIsWithinKeepAliveRange(true);
       return;
     }
 
-    const observer = new IntersectionObserver(
+    const nearObserver = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
         if (!entry) return;
         setIsNearViewport(entry.isIntersecting);
       },
-      { rootMargin: '260px 0px', threshold: 0.01 }
+      { rootMargin: '220px 0px', threshold: 0.01 }
     );
 
-    observer.observe(el);
-    return () => observer.disconnect();
+    const keepAliveObserver = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        setIsWithinKeepAliveRange(entry.isIntersecting);
+      },
+      { rootMargin: '950px 0px', threshold: 0.01 }
+    );
+
+    nearObserver.observe(el);
+    keepAliveObserver.observe(el);
+    return () => {
+      nearObserver.disconnect();
+      keepAliveObserver.disconnect();
+    };
   }, [priority]);
 
-  // Reset state strictly when `safeSrc` actually changes
+  // Free video decoder & blob URL once scrolled far outside the keep-alive window
+  useEffect(() => {
+    if (!priority && !isWithinKeepAliveRange && resolvedForSrcRef.current) {
+      unloadVideoElement();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isWithinKeepAliveRange, priority]);
+
+  // Reset state when `safeSrc` changes
   useEffect(() => {
     if (resolvedForSrcRef.current !== safeSrc) {
-      releaseSlot();
-      revokeActiveBlob();
-      resolvedForSrcRef.current = '';
       retryCountRef.current = 0;
-      isReadyRef.current = false;
       setRetryToken(0);
-      setIsReady(false);
-      setResolvedSrc('');
+      unloadVideoElement();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [safeSrc]);
 
-  // Resolve source once per safeSrc (never remounts when scrolling off/on screen or during downloads)
+  // Resolve source once when approaching viewport
   useEffect(() => {
     if (!safeSrc) return;
     if (!priority && !isNearViewport && !resolvedForSrcRef.current) {
       return;
     }
-    // Already resolved for this exact src and not retrying? Leave the playing <video> alone!
     if (resolvedForSrcRef.current === safeSrc && retryToken === 0) {
       return;
     }
@@ -177,7 +222,6 @@ export function ExerciseVideo({
       if (cancelled) return;
 
       if (blob) {
-        // Double check we didn't already mount a blob for this src
         if (resolvedForSrcRef.current === safeSrc && activeBlobUrlRef.current && retryToken === 0) {
           return;
         }
@@ -215,7 +259,7 @@ export function ExerciseVideo({
     };
   }, [safeSrc, isNearViewport, priority, cacheVersion, retryToken]);
 
-  // Pause off-screen and resume smoothly when scrolled back (never tears down the element)
+  // Pause when slightly off-screen and resume smoothly when back in view
   useEffect(() => {
     const el = videoRef.current;
     if (!el || !resolvedSrc) return;
@@ -265,13 +309,15 @@ export function ExerciseVideo({
 
   const handleError = () => {
     releaseSlot();
-    if (retryCountRef.current >= 3) return;
+    if (retryCountRef.current >= 2) return;
     isReadyRef.current = false;
     setIsReady(false);
     retryCountRef.current += 1;
-    window.setTimeout(() => {
+    clearRetryTimer();
+    retryTimerRef.current = window.setTimeout(() => {
+      retryTimerRef.current = null;
       setRetryToken((t) => t + 1);
-    }, 650 * retryCountRef.current);
+    }, 800 * retryCountRef.current);
   };
 
   return (

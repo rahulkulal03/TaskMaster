@@ -1,6 +1,10 @@
 const DB_NAME = 'taskmaster_persistent_store';
 const DB_VERSION = 1;
 const STORE_NAME = 'keyval';
+const IDB_OPEN_TIMEOUT_MS = 2000;
+const IDB_TX_TIMEOUT_MS = 2500;
+
+let sharedDbPromise: Promise<IDBDatabase | null> | null = null;
 
 export function readStoredJson<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
@@ -46,11 +50,34 @@ export async function requestPersistentStorage(): Promise<void> {
   }
 }
 
-function openBackupDb(): Promise<IDBDatabase | null> {
+function resetSharedDb() {
+  sharedDbPromise = null;
+}
+
+function getBackupDb(): Promise<IDBDatabase | null> {
   if (typeof window === 'undefined' || !('indexedDB' in window)) {
     return Promise.resolve(null);
   }
-  return new Promise((resolve) => {
+  if (sharedDbPromise) {
+    return sharedDbPromise;
+  }
+
+  sharedDbPromise = new Promise<IDBDatabase | null>((resolve) => {
+    let settled = false;
+    const finish = (db: IDBDatabase | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      if (!db) {
+        resetSharedDb();
+      }
+      resolve(db);
+    };
+
+    const timer = window.setTimeout(() => {
+      finish(null);
+    }, IDB_OPEN_TIMEOUT_MS);
+
     try {
       const request = window.indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
@@ -59,99 +86,117 @@ function openBackupDb(): Promise<IDBDatabase | null> {
           db.createObjectStore(STORE_NAME);
         }
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onclose = () => resetSharedDb();
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch {
+            // ignore
+          }
+          resetSharedDb();
+        };
+        if (settled) {
+          try {
+            db.close();
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        finish(db);
+      };
+      request.onerror = () => finish(null);
+      request.onblocked = () => finish(null);
     } catch {
-      resolve(null);
+      finish(null);
     }
+  });
+
+  return sharedDbPromise;
+}
+
+function runTxWithTimeout<T>(
+  mode: IDBTransactionMode,
+  executor: (store: IDBObjectStore, resolve: (val: T) => void) => void,
+  fallback: T
+): Promise<T> {
+  return getBackupDb().then((db) => {
+    if (!db) return fallback;
+    return new Promise<T>((resolve) => {
+      let settled = false;
+      const done = (val: T) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(val);
+      };
+
+      const timer = window.setTimeout(() => {
+        done(fallback);
+      }, IDB_TX_TIMEOUT_MS);
+
+      try {
+        const tx = db.transaction(STORE_NAME, mode);
+        const store = tx.objectStore(STORE_NAME);
+        tx.onerror = () => done(fallback);
+        tx.onabort = () => done(fallback);
+        executor(store, done);
+      } catch {
+        resetSharedDb();
+        done(fallback);
+      }
+    });
   });
 }
 
 export async function readBackupKey<T>(key: string): Promise<T | null> {
-  const db = await openBackupDb();
-  if (!db) return null;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const store = tx.objectStore(STORE_NAME);
+  return runTxWithTimeout<T | null>(
+    'readonly',
+    (store, done) => {
       const req = store.get(key);
-      req.onsuccess = () => resolve((req.result as T) ?? null);
-      req.onerror = () => resolve(null);
-      tx.oncomplete = () => db.close();
-    } catch {
-      db.close();
-      resolve(null);
-    }
-  });
+      req.onsuccess = () => done((req.result as T) ?? null);
+      req.onerror = () => done(null);
+    },
+    null
+  );
 }
 
 export async function writeBackupKey<T>(key: string, value: T): Promise<void> {
-  const db = await openBackupDb();
-  if (!db) return;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.put(value, key);
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve();
-      };
-    } catch {
-      db.close();
-      resolve();
-    }
-  });
+  return runTxWithTimeout<void>(
+    'readwrite',
+    (store, done) => {
+      const req = store.put(value, key);
+      req.onsuccess = () => done();
+      req.onerror = () => done();
+    },
+    undefined
+  );
 }
 
 export async function removeBackupKey(key: string): Promise<void> {
-  const db = await openBackupDb();
-  if (!db) return;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.delete(key);
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve();
-      };
-    } catch {
-      db.close();
-      resolve();
-    }
-  });
+  return runTxWithTimeout<void>(
+    'readwrite',
+    (store, done) => {
+      const req = store.delete(key);
+      req.onsuccess = () => done();
+      req.onerror = () => done();
+    },
+    undefined
+  );
 }
 
 export async function clearBackupDb(): Promise<void> {
-  const db = await openBackupDb();
-  if (!db) return;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      store.clear();
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve();
-      };
-    } catch {
-      db.close();
-      resolve();
-    }
-  });
+  return runTxWithTimeout<void>(
+    'readwrite',
+    (store, done) => {
+      const req = store.clear();
+      req.onsuccess = () => done();
+      req.onerror = () => done();
+    },
+    undefined
+  );
 }
 
 const USER_LOCAL_CACHE_KEYS = [

@@ -94,7 +94,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "9e88338a4a10da36987c88d7aac1ac15"
   }, {
     "url": "index.html",
-    "revision": "b07e05fbd8faaaa74d0d59d5de97271a"
+    "revision": "45cd0be25cf36846c6292b869e5a766e"
   }, {
     "url": "icon.svg",
     "revision": "c76990148cbb8d05ad6d70fdac60264f"
@@ -123,7 +123,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/web-BLtGKXXh.js",
+    "url": "assets/web-BkXMaHvt.js",
     "revision": null
   }, {
     "url": "assets/triceps_exercise_2k_nobg-Dod69dRO.png",
@@ -144,10 +144,10 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/legs-BIU3zshV.png",
     "revision": null
   }, {
-    "url": "assets/index-nrnWARV6.js",
+    "url": "assets/index-aonQH6zs.css",
     "revision": null
   }, {
-    "url": "assets/index-aonQH6zs.css",
+    "url": "assets/index-_9jdOcCI.js",
     "revision": null
   }, {
     "url": "assets/home_workout-DlHxA7el.png",
